@@ -1,0 +1,8 @@
+# Caddy gets and renews the HTTPS certificate for DOMAIN by itself.
+# DOMAIN must point at this machine, with ports 80 and 443 reachable.
+{$DOMAIN} {
+	request_body {
+		max_size 1GB
+	}
+	reverse_proxy app:3000
+}

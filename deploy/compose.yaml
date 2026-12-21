@@ -1,0 +1,62 @@
+# Production setup: the released image, PostgreSQL and Caddy for HTTPS.
+# See docs/self-hosting.md. Run from this folder:
+#   cp .env.example .env   # fill it in
+#   docker compose up -d
+services:
+  app:
+    image: ghcr.io/utopia4163/chore-board:${CHORE_BOARD_VERSION:-latest}
+    restart: unless-stopped
+    expose:
+      - "3000"
+    environment:
+      APP_URL: https://${DOMAIN:?set DOMAIN in .env}
+      TRUST_PROXY: "1"          # Caddy is the one proxy in front
+      DATABASE_URL: postgres://choreboard:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@db:5432/choreboard
+      HOUSEHOLD_CREATION: ${HOUSEHOLD_CREATION:-closed}
+      OPERATOR_EMAILS: ${OPERATOR_EMAILS:-}
+      LOCAL_SIGN_IN: ${LOCAL_SIGN_IN:-true}
+      MEDIA_QUOTA_MB: ${MEDIA_QUOTA_MB:-500}
+      MAX_HOUSEHOLDS: ${MAX_HOUSEHOLDS:-0}
+      OIDC_ISSUER: ${OIDC_ISSUER:-}
+      OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:-}
+      OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:-}
+      OIDC_NAME: ${OIDC_NAME:-}
+    volumes:
+      - appdata:/data
+    depends_on:
+      db:
+        condition: service_healthy
+
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: choreboard
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: choreboard
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U choreboard"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      DOMAIN: ${DOMAIN}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddydata:/data
+    depends_on:
+      - app
+
+volumes:
+  appdata:
+  pgdata:
+  caddydata:
