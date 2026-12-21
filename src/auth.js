@@ -5,31 +5,33 @@
  * TEMP_IDENTITY_EMAIL. Never expose an instance running this to a network you
  * don't fully trust. Request headers are deliberately ignored.
  *
- * The very first member becomes a parent, so a fresh install bootstraps itself.
+ * The first person creates the household and owns it, so a fresh install
+ * bootstraps itself.
  */
 
 'use strict';
 
-const db = require('./db');
+const { findMembership, joinFirstHousehold, inHousehold } = require('./db');
 
 function displayNameFrom(email) {
   const stem = email.split('@')[0].replace(/[._-]+/g, ' ').trim();
   return (stem.charAt(0).toUpperCase() + stem.slice(1)).slice(0, 60) || email;
 }
 
-/** Attach req.member (auto-provisioning on first sight) or 401. */
-function identify(req, res, next) {
+/** Attach req.householdId and req.member (auto-provisioning on first sight) or 401. */
+async function identify(req, res, next) {
   const email = (process.env.TEMP_IDENTITY_EMAIL || '').trim().toLowerCase();
   if (!email) {
     return res.status(401).json({ error: 'Sign-in is not built yet. Set TEMP_IDENTITY_EMAIL to try the app.' });
   }
-
-  req.member = db.getMemberByEmail(email) || db.createMember({
-    email,
-    name: displayNameFrom(email),
-    role: db.memberCount() === 0 ? 'parent' : 'kid',
-  });
-  next();
+  try {
+    const found = await findMembership(email) || await joinFirstHousehold(email, displayNameFrom(email));
+    req.householdId = found.household_id;
+    req.member = await inHousehold(found.household_id, {}, (db) => db.getMemberById(found.id));
+    next();
+  } catch (err) {
+    next(err);
+  }
 }
 
 /** Gate for parent-only endpoints. */

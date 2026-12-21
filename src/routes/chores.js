@@ -38,7 +38,7 @@
  * reason}` to ask for more of the SAME reward currency — kept in
  * requested_reward_*, separate from the posted reward, until approve
  * either pays it, overrides it with a custom `amount`, or leaves it (pays
- * the original) — approveChore() in db.js resolves the final paid amount.
+ * the original) — approveChore() in db/store.js resolves the final paid amount.
  */
 
 'use strict';
@@ -47,8 +47,9 @@ const express = require('express');
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
-const db = require('../db');
+const { handle } = require('../handle');
 const { requireParent } = require('../auth');
+const { MEDIA_DIR, mediaPath, unlinkMedia } = require('../media');
 
 const router = express.Router();
 
@@ -64,10 +65,6 @@ const MAX_ATTACHMENTS = 4;
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024;  // 10 MB (client downscales first)
 const rawMedia = express.raw({ type: ['image/*', 'video/*'], limit: '60mb' });
 
-function unlinkMedia(filename) {
-  fs.unlink(path.join(db.MEDIA_DIR, filename), () => {});
-}
-
 const MAX_LIMIT_HOURS = 24 * 30; // relative limits go from 1 hour up to 30 days
 
 function validateRewardAmount(rewardType, rewardAmount) {
@@ -78,7 +75,7 @@ function validateRewardAmount(rewardType, rewardAmount) {
   return null;
 }
 
-function validateChoreBody(body, { requireFutureDue = false } = {}) {
+async function validateChoreBody(db, body, { requireFutureDue = false } = {}) {
   const title = String(body.title || '').trim().slice(0, 120);
   const description = String(body.description || '').trim().slice(0, 1000);
   const rewardType = body.rewardType;
@@ -89,7 +86,7 @@ function validateChoreBody(body, { requireFutureDue = false } = {}) {
   // Optional direct assignment — auto-claims, skipping the open board.
   let assignTo = body.assignTo == null || body.assignTo === '' ? null : Number(body.assignTo);
   if (assignTo != null) {
-    if (!Number.isFinite(assignTo) || !db.getMemberById(assignTo)) return { error: 'No such member to assign to' };
+    if (!Number.isFinite(assignTo) || !(await db.getMemberById(assignTo))) return { error: 'No such member to assign to' };
   }
   // Optional time limit — relative (limitHours) XOR hard stop (dueAt), or neither.
   let limitHours = body.limitHours == null || body.limitHours === '' ? null : Number(body.limitHours);
@@ -99,7 +96,7 @@ function validateChoreBody(body, { requireFutureDue = false } = {}) {
     return { error: `Time limit must be between 1 hour and ${MAX_LIMIT_HOURS / 24} days` };
   }
   if (dueAt != null) {
-    if (!Number.isFinite(dueAt)) return { error: 'Invalid due date' };
+    if (!Number.isFinite(dueAt) || Math.abs(dueAt) > 8.64e15) return { error: 'Invalid due date' };
     dueAt = Math.round(dueAt);
     if (requireFutureDue && dueAt <= Date.now()) return { error: 'The due date has to be in the future' };
   }
@@ -150,8 +147,8 @@ function isExpired(chore) {
   return d != null && d < Date.now() && ['open', 'claimed'].includes(chore.status);
 }
 
-function loadChore(req, res) {
-  const chore = db.getChore(Number(req.params.id));
+async function loadChore(req, res, db) {
+  const chore = await db.getChore(req.params.id);
   if (!chore) res.status(404).json({ error: 'No such chore' });
   return chore;
 }
@@ -165,11 +162,11 @@ function noteFields(req) {
   return { note, note_by: req.member.id, note_at: Date.now() };
 }
 
-router.get('/', (_req, res) => {
-  res.json({ chores: db.listChores() });
-});
+router.get('/', handle(async (_req, res, db, after) => {
+  res.json({ chores: await db.listChores() });
+}));
 
-router.post('/', (req, res) => {
+router.post('/', handle(async (req, res, db, after) => {
   const body = req.body || {};
   // "I did this on my own" — any family member can log a task they already
   // did and ask for a reward; it starts straight in the review queue.
@@ -177,20 +174,20 @@ router.post('/', (req, res) => {
     const v = validateSelfReportBody(body);
     if (v.error) return res.status(400).json({ error: v.error });
     return res.status(201).json({
-      chore: db.createChore({ ...v, selfReported: true, createdBy: req.member.id }),
+      chore: await db.createChore({ ...v, selfReported: true, createdBy: req.member.id }),
     });
   }
   if (req.member.role !== 'parent') return res.status(403).json({ error: 'Parents only' });
-  const v = validateChoreBody(body, { requireFutureDue: true });
+  const v = await validateChoreBody(db, body, { requireFutureDue: true });
   if (v.error) return res.status(400).json({ error: v.error });
-  res.status(201).json({ chore: db.createChore({ ...v, createdBy: req.member.id }) });
-});
+  res.status(201).json({ chore: await db.createChore({ ...v, createdBy: req.member.id }) });
+}));
 
-router.patch('/:id', requireParent, (req, res) => {
-  const chore = loadChore(req, res);
+router.patch('/:id', requireParent, handle(async (req, res, db, after) => {
+  const chore = await loadChore(req, res, db);
   if (!chore) return;
   if (chore.status === 'approved') return res.status(400).json({ error: 'Approved chores are locked' });
-  const v = validateChoreBody({
+  const v = await validateChoreBody(db, {
     ...chore,
     rewardType: chore.reward_type, rewardAmount: chore.reward_amount,
     needsSupervision: chore.needs_supervision, proofRequired: chore.proof_required,
@@ -205,27 +202,28 @@ router.patch('/:id', requireParent, (req, res) => {
     const oldDone = new Map(JSON.parse(chore.checklist).map((i) => [i.t, i.d]));
     v.checklist = JSON.stringify(JSON.parse(v.checklist).map((i) => ({ t: i.t, d: oldDone.get(i.t) || 0 })));
   }
-  res.json({ chore: db.updateChore(chore.id, v) });
-});
+  res.json({ chore: await db.updateChore(chore.id, v) });
+}));
 
-router.delete('/:id', requireParent, (req, res) => {
-  const chore = loadChore(req, res);
+router.delete('/:id', requireParent, handle(async (req, res, db, after) => {
+  const chore = await loadChore(req, res, db);
   if (!chore) return;
-  db.deleteChore(chore.id).forEach(unlinkMedia);
+  const files = await db.deleteChore(chore.id);
+  after.commit(() => files.forEach(unlinkMedia));
   res.json({ ok: true });
-});
+}));
 
 // Mint (or return) the chore's share token — the capability that makes its
 // public share page exist. Any family member can share.
-router.post('/:id/share', (req, res) => {
-  const chore = loadChore(req, res);
+router.post('/:id/share', handle(async (req, res, db, after) => {
+  const chore = await loadChore(req, res, db);
   if (!chore) return;
-  res.json({ token: db.ensureShareToken(chore.id) });
-});
+  res.json({ token: await db.ensureShareToken(chore.id) });
+}));
 
 /** Shared raw-body upload: validate mime/size/count, write the file, insert the
     row as `role` ('post' = job attachment, 'proof' = proof of work). */
-function storeUpload(req, res, chore, role) {
+async function storeUpload(req, res, db, after, chore, role) {
   const mime = String(req.headers['content-type'] || '').split(';')[0].trim().toLowerCase();
   const ext = MIME_EXT[mime];
   if (!ext) return res.status(415).json({ error: 'Use a JPEG/PNG/WebP/GIF photo or MP4/WebM/MOV video' });
@@ -234,70 +232,71 @@ function storeUpload(req, res, chore, role) {
   if (kind === 'image' && req.body.length > MAX_IMAGE_BYTES) {
     return res.status(413).json({ error: 'Photo too big (max 10 MB)' });
   }
-  if (db.listChoreMedia(chore.id, role).length >= MAX_ATTACHMENTS) {
+  if ((await db.listChoreMedia(chore.id, role)).length >= MAX_ATTACHMENTS) {
     return res.status(400).json({ error: `Max ${MAX_ATTACHMENTS} ${role === 'proof' ? 'proof shots' : 'attachments'} per job` });
   }
   const filename = `${crypto.randomUUID()}.${ext}`;
-  fs.mkdirSync(db.MEDIA_DIR, { recursive: true });
-  fs.writeFileSync(path.join(db.MEDIA_DIR, filename), req.body);
-  res.status(201).json({ media: db.addChoreMedia({ choreId: chore.id, role, kind, mime, filename, size: req.body.length }) });
+  fs.mkdirSync(MEDIA_DIR, { recursive: true });
+  fs.writeFileSync(mediaPath(filename), req.body);
+  after.rollback(() => unlinkMedia(filename));
+  res.status(201).json({ media: await db.addChoreMedia({ choreId: chore.id, role, kind, mime, filename, size: req.body.length }) });
 }
 
-router.post('/:id/media', requireParent, rawMedia, (req, res) => {
-  const chore = loadChore(req, res);
+router.post('/:id/media', requireParent, rawMedia, handle(async (req, res, db, after) => {
+  const chore = await loadChore(req, res, db);
   if (!chore) return;
-  storeUpload(req, res, chore, 'post');
-});
+  await storeUpload(req, res, db, after, chore, 'post');
+}));
 
 // Proof of work — the claimer snaps photos/videos of the finished job while
 // it's theirs (in progress or awaiting review). Never public: the share page
 // filters role='proof' out.
-router.post('/:id/proof', rawMedia, (req, res) => {
-  const chore = loadChore(req, res);
+router.post('/:id/proof', rawMedia, handle(async (req, res, db, after) => {
+  const chore = await loadChore(req, res, db);
   if (!chore) return;
   if (!['claimed', 'done'].includes(chore.status)) return res.status(409).json({ error: 'Job is not in progress' });
   if (chore.claimed_by !== req.member.id) return res.status(403).json({ error: 'Not your chore' });
   if (isExpired(chore)) return res.status(409).json({ error: 'Time’s up — ask a parent to extend it first' });
-  storeUpload(req, res, chore, 'proof');
-});
+  await storeUpload(req, res, db, after, chore, 'proof');
+}));
 
 // Any signed-in member can view. sendFile handles Range so videos can scrub.
-router.get('/:id/media/:mid', (req, res) => {
-  const m = db.getChoreMedia(Number(req.params.mid));
+router.get('/:id/media/:mid', handle(async (req, res, db, after) => {
+  const m = await db.getChoreMedia(req.params.mid);
   if (!m || m.chore_id !== Number(req.params.id)) return res.status(404).json({ error: 'No such media' });
   res.set('Cache-Control', 'private, max-age=31536000, immutable');
-  res.sendFile(path.join(db.MEDIA_DIR, m.filename), { headers: { 'Content-Type': m.mime } });
-});
+  res.sendFile(mediaPath(m.filename), { headers: { 'Content-Type': m.mime } });
+}));
 
 // Parents can remove anything; the claimer can remove their own proof shots
 // while the job is still theirs.
-router.delete('/:id/media/:mid', (req, res) => {
-  const m = db.getChoreMedia(Number(req.params.mid));
+router.delete('/:id/media/:mid', handle(async (req, res, db, after) => {
+  const m = await db.getChoreMedia(req.params.mid);
   if (!m || m.chore_id !== Number(req.params.id)) return res.status(404).json({ error: 'No such media' });
   if (req.member.role !== 'parent') {
-    const chore = db.getChore(m.chore_id);
+    const chore = await db.getChore(m.chore_id);
     const ownProof = m.role === 'proof' && chore.claimed_by === req.member.id
       && ['claimed', 'done'].includes(chore.status);
     if (!ownProof) return res.status(403).json({ error: 'Parents only' });
   }
-  db.deleteChoreMedia(m.id);
-  unlinkMedia(m.filename);
+  await db.deleteChoreMedia(m.id);
+  after.commit(() => unlinkMedia(m.filename));
   res.json({ ok: true });
-});
+}));
 
-router.post('/:id/claim', (req, res) => {
-  const chore = loadChore(req, res);
+router.post('/:id/claim', handle(async (req, res, db, after) => {
+  const chore = await loadChore(req, res, db);
   if (!chore) return;
   if (chore.status !== 'open') return res.status(409).json({ error: 'Already taken' });
   if (isExpired(chore)) return res.status(409).json({ error: 'This job has expired — a parent needs to extend it first' });
-  res.json({ chore: db.setChoreStatus(chore.id, {
+  res.json({ chore: await db.setChoreStatus(chore.id, {
     status: 'claimed', claimed_by: req.member.id, claimed_at: Date.now(), review_note: null,
     ...noteFields(req),
   }) });
-});
+}));
 
-router.post('/:id/unclaim', (req, res) => {
-  const chore = loadChore(req, res);
+router.post('/:id/unclaim', handle(async (req, res, db, after) => {
+  const chore = await loadChore(req, res, db);
   if (!chore) return;
   if (chore.status !== 'claimed') return res.status(409).json({ error: 'Not claimed' });
   if (chore.claimed_by !== req.member.id && req.member.role !== 'parent') {
@@ -309,18 +308,19 @@ router.post('/:id/unclaim', (req, res) => {
   }
   // Back on the board = a fresh start: the previous claimer's proof goes and
   // the checklist unticks.
-  db.deleteChoreProof(chore.id).forEach(unlinkMedia);
+  const proof = await db.deleteChoreProof(chore.id);
+  after.commit(() => proof.forEach(unlinkMedia));
   const steps = parseChecklist(chore);
-  res.json({ chore: db.setChoreStatus(chore.id, {
+  res.json({ chore: await db.setChoreStatus(chore.id, {
     status: 'open', claimed_by: null, claimed_at: null, review_note: null,
     checklist: steps ? JSON.stringify(steps.map((s) => ({ t: s.t, d: 0 }))) : null,
     ...noteFields(req),
   }) });
-});
+}));
 
 // The claimer ticks a checklist step on/off while working the job.
-router.post('/:id/checklist/:idx', (req, res) => {
-  const chore = loadChore(req, res);
+router.post('/:id/checklist/:idx', handle(async (req, res, db, after) => {
+  const chore = await loadChore(req, res, db);
   if (!chore) return;
   if (chore.status !== 'claimed') return res.status(409).json({ error: 'Chore is not in progress' });
   if (chore.claimed_by !== req.member.id) return res.status(403).json({ error: 'Not your chore' });
@@ -329,11 +329,11 @@ router.post('/:id/checklist/:idx', (req, res) => {
   const idx = Number(req.params.idx);
   if (!steps || !steps[idx]) return res.status(404).json({ error: 'No such step' });
   steps[idx].d = steps[idx].d ? 0 : 1;
-  res.json({ chore: db.setChoreStatus(chore.id, { checklist: JSON.stringify(steps) }) });
-});
+  res.json({ chore: await db.setChoreStatus(chore.id, { checklist: JSON.stringify(steps) }) });
+}));
 
-router.post('/:id/done', (req, res) => {
-  const chore = loadChore(req, res);
+router.post('/:id/done', handle(async (req, res, db, after) => {
+  const chore = await loadChore(req, res, db);
   if (!chore) return;
   if (chore.status !== 'claimed') return res.status(409).json({ error: 'Chore is not in progress' });
   if (chore.claimed_by !== req.member.id) return res.status(403).json({ error: 'Not your chore' });
@@ -344,7 +344,7 @@ router.post('/:id/done', (req, res) => {
   if (steps && steps.some((s) => !s.d)) {
     return res.status(409).json({ error: 'Tick off every step on the checklist first ☑️' });
   }
-  if (chore.proof_required && !db.listChoreMedia(chore.id, 'proof').length) {
+  if (chore.proof_required && !(await db.listChoreMedia(chore.id, 'proof')).length) {
     return res.status(409).json({ error: 'This job needs proof — snap a photo or video of the finished work first 📸' });
   }
   const fields = { status: 'done', done_at: Date.now(), ...noteFields(req) };
@@ -360,11 +360,11 @@ router.post('/:id/done', (req, res) => {
     fields.requested_reward_amount = amount;
     fields.reward_request_note = String(requestMore.reason || '').trim().slice(0, 300) || null;
   }
-  res.json({ chore: db.setChoreStatus(chore.id, fields) });
-});
+  res.json({ chore: await db.setChoreStatus(chore.id, fields) });
+}));
 
-router.post('/:id/approve', requireParent, (req, res) => {
-  const chore = loadChore(req, res);
+router.post('/:id/approve', requireParent, handle(async (req, res, db, after) => {
+  const chore = await loadChore(req, res, db);
   if (!chore) return;
   if (!['claimed', 'done'].includes(chore.status) || !chore.claimed_by) {
     return res.status(409).json({ error: 'Nothing to approve yet' });
@@ -377,22 +377,22 @@ router.post('/:id/approve', requireParent, (req, res) => {
     if (rewardErr) return res.status(400).json({ error: rewardErr });
   }
   const note = String(body.note || '').trim().slice(0, 500) || null;
-  res.json({ chore: db.approveChore(chore.id, req.member.id, { amount, note }) });
-});
+  res.json({ chore: await db.approveChore(chore.id, req.member.id, { amount, note }) });
+}));
 
-router.post('/:id/sendback', requireParent, (req, res) => {
-  const chore = loadChore(req, res);
+router.post('/:id/sendback', requireParent, handle(async (req, res, db, after) => {
+  const chore = await loadChore(req, res, db);
   if (!chore) return;
   if (chore.status !== 'done') return res.status(409).json({ error: 'Chore is not awaiting review' });
   const note = String((req.body || {}).note || '').trim().slice(0, 300);
-  res.json({ chore: db.setChoreStatus(chore.id, { status: 'claimed', done_at: null, review_note: note || 'Needs another pass' }) });
-});
+  res.json({ chore: await db.setChoreStatus(chore.id, { status: 'claimed', done_at: null, review_note: note || 'Needs another pass' }) });
+}));
 
 // Parent gives more time on a job with a time limit / due date. `hours` is
 // counted from the current deadline — or from now, if that's already in the
 // past — so extending a long-expired job actually yields usable time.
-router.post('/:id/extend', requireParent, (req, res) => {
-  const chore = loadChore(req, res);
+router.post('/:id/extend', requireParent, handle(async (req, res, db, after) => {
+  const chore = await loadChore(req, res, db);
   if (!chore) return;
   if (!['open', 'claimed'].includes(chore.status)) return res.status(409).json({ error: 'Nothing to extend' });
   const current = deadlineOf(chore);
@@ -405,14 +405,14 @@ router.post('/:id/extend', requireParent, (req, res) => {
   const fields = chore.due_at
     ? { due_at: Math.round(newDeadline) }
     : { limit_hours: (newDeadline - chore.claimed_at) / 3600_000 };
-  res.json({ chore: db.setChoreStatus(chore.id, { ...fields, ...noteFields(req) }) });
-});
+  res.json({ chore: await db.setChoreStatus(chore.id, { ...fields, ...noteFields(req) }) });
+}));
 
-router.post('/:id/repost', requireParent, (req, res) => {
-  const chore = loadChore(req, res);
+router.post('/:id/repost', requireParent, handle(async (req, res, db, after) => {
+  const chore = await loadChore(req, res, db);
   if (!chore) return;
   if (chore.status !== 'approved') return res.status(409).json({ error: 'Only finished chores can be reposted' });
-  const copy = db.createChore({
+  const copy = await db.createChore({
     title: chore.title,
     description: chore.description,
     rewardType: chore.reward_type,
@@ -428,14 +428,15 @@ router.post('/:id/repost', requireParent, (req, res) => {
   });
   // Carry the POSTING's attachments over (not the old proof) — copy the
   // files so each chore owns its own.
-  for (const m of db.listChoreMedia(chore.id, 'post')) {
+  for (const m of await db.listChoreMedia(chore.id, 'post')) {
     const filename = `${crypto.randomUUID()}${path.extname(m.filename)}`;
     try {
-      fs.copyFileSync(path.join(db.MEDIA_DIR, m.filename), path.join(db.MEDIA_DIR, filename));
-      db.addChoreMedia({ choreId: copy.id, kind: m.kind, mime: m.mime, filename, size: m.size });
-    } catch { /* missing file — repost the job without that attachment */ }
+      fs.copyFileSync(mediaPath(m.filename), mediaPath(filename));
+    } catch { continue; /* missing file — repost the job without that attachment */ }
+    after.rollback(() => unlinkMedia(filename));
+    await db.addChoreMedia({ choreId: copy.id, kind: m.kind, mime: m.mime, filename, size: m.size });
   }
-  res.status(201).json({ chore: db.getChore(copy.id) });
-});
+  res.status(201).json({ chore: await db.getChore(copy.id) });
+}));
 
 module.exports = router;

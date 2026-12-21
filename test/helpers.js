@@ -3,12 +3,29 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const crypto = require('crypto');
+const { Client } = require('pg');
 
-/** Start the app on a fresh data directory; returns helpers to drive it over HTTP. */
+const ADMIN_URL = process.env.TEST_DATABASE_URL || 'postgres://choreboard:choreboard@127.0.0.1:5432/choreboard';
+
+async function admin(sql) {
+  const client = new Client({ connectionString: ADMIN_URL });
+  await client.connect();
+  try { await client.query(sql); } finally { await client.end(); }
+}
+
+/** Start the app on a fresh database and data directory; returns helpers to drive it over HTTP. */
 async function startApp() {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'chore-board-test-'));
   process.env.DATA_DIR = dataDir;
   process.env.APP_URL = 'https://chores.example.test/';
+  const database = `cbtest_${crypto.randomBytes(6).toString('hex')}`;
+  await admin(`CREATE DATABASE ${database}`);
+  const url = new URL(ADMIN_URL);
+  url.pathname = `/${database}`;
+  process.env.DATABASE_URL = url.toString();
+  const db = require('../src/db');
+  await db.migrate();
 
   const app = require('../src/app');
   const server = app.listen(0);
@@ -31,11 +48,14 @@ async function startApp() {
   }
 
   async function stop() {
+    server.closeAllConnections();
     server.close();
+    await db.close();
+    await admin(`DROP DATABASE ${database} WITH (FORCE)`);
     fs.rmSync(dataDir, { recursive: true, force: true });
   }
 
-  return { as, stop, dataDir, mediaDir: path.join(dataDir, 'media') };
+  return { as, stop, db, dataDir, mediaDir: path.join(dataDir, 'media') };
 }
 
 module.exports = { startApp };

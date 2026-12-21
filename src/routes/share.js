@@ -21,12 +21,17 @@
 
 const express = require('express');
 const path = require('path');
-const db = require('../db');
+const { householdForShareToken } = require('../db');
+const { handle } = require('../handle');
+const { mediaPath } = require('../media');
 const { APP_URL } = require('../config');
 
 const CURRENCY = process.env.CURRENCY_SYMBOL || '$';
 
 const router = express.Router();
+
+// The token alone decides which household the request may read.
+const shared = { household: (req) => householdForShareToken(req.params.token) };
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => (
   { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]
@@ -54,18 +59,18 @@ const TOKEN_PATTERN = '[A-Za-z0-9_-]{12,64}';
 
 // Attachments of a SHARED posting — reachable only through that job's token
 // (crawlers fetch og:image unauthenticated, recipients aren't signed in).
-router.get(`/media/:token(${TOKEN_PATTERN})/:mid(\\d+)`, (req, res) => {
-  const chore = db.getChoreByToken(req.params.token);
-  const m = chore && db.getChoreMedia(Number(req.params.mid));
+router.get(`/media/:token(${TOKEN_PATTERN})/:mid(\\d+)`, handle(async (req, res, db) => {
+  const chore = db && await db.getChoreByToken(req.params.token);
+  const m = chore && await db.getChoreMedia(req.params.mid);
   // Proof shots are family-only — the public token never reaches them.
   if (!m || m.chore_id !== chore.id || m.role === 'proof') return res.status(404).end();
   res.set('Cache-Control', 'public, max-age=3600');
   res.set('X-Robots-Tag', 'noindex');
-  res.sendFile(path.join(db.MEDIA_DIR, m.filename), { headers: { 'Content-Type': m.mime } });
-});
+  res.sendFile(mediaPath(m.filename), { headers: { 'Content-Type': m.mime } });
+}, shared));
 
-router.get(`/:token(${TOKEN_PATTERN})`, (req, res) => {
-  const chore = db.getChoreByToken(req.params.token);
+router.get(`/:token(${TOKEN_PATTERN})`, handle(async (req, res, db) => {
+  const chore = db && await db.getChoreByToken(req.params.token);
   res.set('X-Robots-Tag', 'noindex');
 
   if (!chore) {
@@ -123,7 +128,7 @@ router.get(`/:token(${TOKEN_PATTERN})`, (req, res) => {
         <a class="open" href="/">Open Chore Board →</a>
       </div>`,
   }));
-});
+}, shared));
 
 // Anything else under /share (old numeric links, malformed tokens) gets the
 // 404 card — never fall through to the SPA shell on this public prefix.

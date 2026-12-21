@@ -176,6 +176,7 @@ test('members: roster, profile and last-parent guard', async () => {
   assert.strictEqual(ok(await t.as('kim', 'PATCH', '/api/me', { name: 'Kimmy', avatar: '🦊' })).member.name, 'Kimmy');
   refused(await t.as('pat', 'PATCH', `/api/members/${pat.id}/role`, { role: 'kid' }), 400, /at least one parent/);
   ok(await t.as('pat', 'PATCH', `/api/members/${lee.id}/role`, { role: 'parent' }));
+  refused(await t.as('lee', 'PATCH', `/api/members/${pat.id}/role`, { role: 'kid' }), 400, /owner/);
   ok(await t.as('pat', 'PATCH', `/api/members/${lee.id}/role`, { role: 'kid' }));
 });
 
