@@ -26,7 +26,6 @@ const { handle } = require('../handle');
 const { mediaPath } = require('../media');
 const { APP_URL } = require('../config');
 
-const CURRENCY = process.env.CURRENCY_SYMBOL || '$';
 
 const router = express.Router();
 
@@ -37,9 +36,9 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => (
   { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]
 ));
 
-function rewardText(chore) {
+function rewardText(chore, currency) {
   return chore.reward_type === 'money'
-    ? `${CURRENCY}${(chore.reward_amount / 100).toFixed(2)}`
+    ? `${currency}${(chore.reward_amount / 100).toFixed(2)}`
     : `★${chore.reward_amount} points`;
 }
 
@@ -86,7 +85,7 @@ router.get(`/:token(${TOKEN_PATTERN})`, handle(async (req, res, db) => {
   }
 
   const token = req.params.token;
-  const reward = rewardText(chore);
+  const reward = rewardText(chore, (await db.getHousehold()).currency);
   const status = STATUS_TEXT[chore.status] || chore.status;
   const url = `${APP_URL}/share/${token}`;
   const metaTitle = `${chore.title} — earn ${reward}`;

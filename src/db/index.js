@@ -97,11 +97,12 @@ async function findMembership(email) {
   return rows[0];
 }
 
-/** Create a household with its owner. */
-async function createHousehold(client, { name, ownerEmail, ownerName }) {
+/** Create a household with its owner. Settings must already be validated. */
+async function createHousehold(client, { name, ownerEmail, ownerName, currency = '$', timeZone = null }) {
   const at = Date.now();
   const household = (await client.query(
-    'INSERT INTO households (name, created_at) VALUES ($1, $2) RETURNING id', [name, at])).rows[0];
+    'INSERT INTO households (name, currency, time_zone, created_at) VALUES ($1, $2, $3, $4) RETURNING id',
+    [name, currency, timeZone, at])).rows[0];
   const member = await createAccountMember(client, {
     householdId: household.id, email: ownerEmail, name: ownerName, role: 'parent', isOwner: true,
   });

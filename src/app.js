@@ -27,6 +27,7 @@ app.use('/share', require('./routes/share'));
 
 app.use('/api', identify);
 app.use('/api/me', require('./routes/me'));
+app.use('/api/household', require('./routes/household'));
 app.use('/api/members', require('./routes/members'));
 app.use('/api/chores', require('./routes/chores'));
 app.use('/api/habits', require('./routes/habits'));

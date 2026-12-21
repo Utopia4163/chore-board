@@ -163,7 +163,8 @@ main {
   text-shadow: 0 1px 6px rgba(0, 0, 0, .7);
 }
 
-.btn.reload { width: 100%; margin-top: 4px; }
+.btn.reload, .btn.wide { width: 100%; margin-top: 4px; }
+.btn.zone-notice { width: 100%; margin-bottom: 14px; }
 
 .media-pending { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 
