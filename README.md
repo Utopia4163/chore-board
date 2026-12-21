@@ -2,11 +2,18 @@
 
 A family job board: parents post chores, kids claim them and earn cash or points.
 
-> **Early development.** Do not put it on the public internet yet: request
-> rate limits and other protections are still to come. See `docs/spec.md` for
-> what is being built.
+Self-hosted, open source ([AGPL-3.0](LICENSE)). Each household has its own jobs,
+rewards and members; kids can have their own profiles and devices without an
+account of their own.
+
+**Run it yourself:** see [docs/self-hosting.md](docs/self-hosting.md) (quick start,
+HTTPS, Google sign-in, backup and restore, upgrading). Release images are published
+to `ghcr.io/utopia4163/chore-board`. Report security problems as described in
+[SECURITY.md](SECURITY.md). `docs/spec.md` describes the design.
 
 ## Try it
+
+From a clone of this repository:
 
 ```bash
 docker compose up -d --build
