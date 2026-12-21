@@ -2,7 +2,7 @@
 
 'use strict';
 
-const CACHE = 'chore-board-v8';
+const CACHE = 'chore-board-v9';
 
 const SHELL = [
   '/',
@@ -40,7 +40,7 @@ self.addEventListener('fetch', (e) => {
     e.respondWith(
       fetch(e.request)
         .then((res) => {
-          caches.open(CACHE).then((c) => c.put('/', res.clone())).catch(() => {});
+          if (url.pathname === '/') caches.open(CACHE).then((c) => c.put('/', res.clone())).catch(() => {});
           return res.clone();
         })
         .catch(() => caches.match('/'))

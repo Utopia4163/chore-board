@@ -8,7 +8,7 @@
 
 // Links carry their token after "#", which browsers never send to a server.
 function linkToken() {
-  const match = location.hash.match(/^#(invite|reset|pair)=([\w-]+)$/);
+  const match = location.hash.match(/^#(invite|reset|pair|household)=([\w-]+)$/);
   return match ? { kind: match[1], token: match[2] } : null;
 }
 
@@ -40,7 +40,7 @@ async function boot() {
     await refresh();
     if (notice) toast(notice);
   } catch (err) {
-    if (err.status === 401) return; // api() already showed the sign-in screen
+    if (err.status === 401 || err.code === 'suspended') return; // api() already showed the sign-in or suspended screen
     if (err.status === 403) return showNoHousehold(await api('/api/auth/state'));
     showScreen(`<div class="empty"><span class="big">😵</span>Couldn’t load the board: ${esc(err.message)}</div>`);
   }
@@ -151,6 +151,7 @@ function signUpForm(state) {
 
 async function showLink({ kind, token }) {
   const state = await api('/api/auth/state');
+  if (kind === 'household') return householdLinkScreen(token, state);
   let info;
   try {
     info = await api(`/api/auth/${kind}`, { method: 'POST', body: { token } });
@@ -197,6 +198,59 @@ async function showLink({ kind, token }) {
   }
 }
 
+/** A household link from the operator: create the household here, with or without a sign-in first. */
+async function householdLinkScreen(token, state) {
+  try {
+    await api('/api/auth/household-link', { method: 'POST', body: { token } });
+  } catch (err) {
+    return showMessage(err.message, { label: 'Continue', run: restart });
+  }
+  if (state.hasHousehold) {
+    return showMessage('You are already in a household. To create another with this link, sign out first, then open the link again.',
+      { label: 'Sign out', run: signOut });
+  }
+  sessionStorage.setItem('cb-household-link', token); // single sign-on returns here without the link
+  if (state.signedIn) return createHouseholdForm(token);
+  if (!state.local) {
+    showScreen(`<h2>Create a household</h2>${providerButton(state)}`);
+    $('[data-provider]').addEventListener('click', () => goToProvider());
+    return;
+  }
+  showForm({
+    title: 'Create a household',
+    intro: providerButton(state) + (state.oidc ? '<p class="or">or make an account with a password</p>' : ''),
+    fields: field('Household name', 'householdName', 'text', 'maxlength="60" placeholder="The Smiths"')
+      + nameField() + emailField() + newPasswordField()
+      + field('Currency symbol', 'currency', 'text', 'maxlength="5" value="$"'),
+    button: 'Create household',
+    path: '/api/auth/signup',
+    extra: { ...browserZone(), householdLink: token },
+    onDone: () => { sessionStorage.removeItem('cb-household-link'); restart(); },
+  });
+  $('[data-provider]')?.addEventListener('click', () => goToProvider());
+}
+
+function createHouseholdForm(householdLink) {
+  showForm({
+    title: 'Create your household',
+    fields: householdFields() + nameField(),
+    button: 'Create household',
+    path: '/api/auth/household',
+    extra: { ...browserZone(), ...(householdLink && { householdLink }) },
+    footer: '<p>Joining someone else’s household instead? Open the invite link they sent you.</p>',
+    onDone: () => { sessionStorage.removeItem('cb-household-link'); restart(); },
+  });
+}
+
+/** The household was suspended by the person who runs this server. */
+function showSuspended({ canExport }) {
+  showScreen(`<h2>This household is suspended</h2>
+    <p>Its members are locked out for now. Contact the person who runs this server.</p>
+    ${canExport ? '<p>As the owner you can still take your data with you.</p><a class="btn" href="/api/household/export" download>⬇️ Download an export</a>' : ''}
+    <button type="button" class="btn ghost" id="suspendedOut">Sign out</button>`);
+  $('#suspendedOut').addEventListener('click', signOut);
+}
+
 /** Signed in through a provider, with an invite link: choose a display name (or take over a profile) and join. */
 function joinForm(token, profile) {
   showForm({
@@ -220,15 +274,22 @@ async function showNoHousehold(state) {
       sessionStorage.removeItem('cb-invite'); // used up or expired
     }
   }
-  if (state.canCreateHousehold) {
-    return showForm({
-      title: 'Create your household',
-      fields: householdFields() + nameField(),
-      button: 'Create household',
-      path: '/api/auth/household',
-      extra: browserZone(),
-      footer: '<p>Joining someone else’s household instead? Open the invite link they sent you.</p>',
-    });
+  const householdLink = sessionStorage.getItem('cb-household-link');
+  if (householdLink) {
+    try {
+      await api('/api/auth/household-link', { method: 'POST', body: { token: householdLink } });
+      return createHouseholdForm(householdLink);
+    } catch {
+      sessionStorage.removeItem('cb-household-link'); // used up or expired
+    }
+  }
+  if (state.canCreateHousehold) return createHouseholdForm(null);
+  if (state.operator) {
+    showScreen(`<h2>Operator</h2><p>You are signed in as an operator and are not in a household.</p>
+      <a class="btn" href="/operator">Open the operator page</a>
+      <button type="button" class="btn ghost" id="opOut">Sign out</button>`);
+    $('#opOut').addEventListener('click', signOut);
+    return;
   }
   showMessage('You are signed in, but not in a household yet. Open the invite link a parent sent you, or ask them for one.',
     { label: 'Sign out', run: signOut });

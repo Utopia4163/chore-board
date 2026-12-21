@@ -100,6 +100,7 @@ async function api(path, opts = {}) {
   if (!res.ok) {
     // A session that ended while the app was open: back to the sign-in screen.
     if (res.status === 401 && !path.startsWith('/api/auth/')) showSignIn();
+    if (res.status === 403 && data.code === 'suspended') showSuspended(data);
     throw Object.assign(new Error(data.error || `Request failed (${res.status})`), { status: res.status, code: data.code });
   }
   return data;
@@ -1215,6 +1216,7 @@ function profileModal() {
         <button type="button" class="btn ghost wide" data-action="kid-mode">🧒 Kid mode</button>
         <button type="button" class="btn ghost wide" data-action="parent-pin">🔒 ${m.has_pin ? 'Change' : 'Set'} parent PIN</button>` : ''}
       ${ownSignIn() ? `
+        ${S.me.operator ? '<a class="btn ghost wide" href="/operator">🛠 Operator page</a>' : ''}
         <button type="button" class="btn ghost wide" data-action="methods">🔑 Sign-in methods</button>
         <button type="button" class="btn ghost wide" data-action="sign-out">🚪 Sign out</button>
         ${S.me.household.isOwner ? '' : '<button type="button" class="btn ghost wide" data-action="delete-account">🗑 Delete my account</button>'}` : ''}

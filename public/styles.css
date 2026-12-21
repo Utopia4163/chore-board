@@ -789,3 +789,9 @@ body.signed-out .avatar-chip, body.signed-out .dock, body.signed-out .fab { disp
 }
 .backup-notice span { flex: 1 1 200px; }
 a.btn { text-decoration: none; display: inline-block; text-align: center; }
+
+/* Operator page */
+.operator-page main { max-width: 760px; margin: 0 auto; padding: 12px; }
+.op-card { margin: 0 0 18px; }
+.op-household.suspended { opacity: .7; }
+.row-card .s { font-size: .8rem; color: var(--ink-soft); font-weight: 600; }

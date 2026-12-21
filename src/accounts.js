@@ -71,12 +71,49 @@ async function methodOf(userId) {
  * the instance must be open, and a password account additionally needs a
  * private address: open sign-up on a public address is for single sign-on only.
  */
-async function canCreateHousehold(method = 'local', client = { query }) {
+async function canCreateHousehold(method = 'local', client = { query }, link = null) {
   const { maxHouseholds } = mediaSettings();
-  if (maxHouseholds && Number((await client.query('SELECT COUNT(*) AS n FROM households')).rows[0].n) >= maxHouseholds) return false;
-  if (householdCreation() === 'open' && (method === 'oidc' || PRIVATE_ADDRESS)) return true;
-  const { rows } = await client.query('SELECT 1 FROM households LIMIT 1');
-  return !rows[0];
+  const count = Number((await client.query('SELECT COUNT(*) AS n FROM households')).rows[0].n);
+  if (maxHouseholds && count >= maxHouseholds) return false;
+  if (count === 0) return true; // the first household is always allowed
+  // In invite mode a single-use link from the operator is the permission, for either sign-in method.
+  if (householdCreation() === 'invite') return Boolean(link) && await linkUsable(client, link);
+  return householdCreation() === 'open' && (method === 'oidc' || PRIVATE_ADDRESS);
+}
+
+const LINK_MS = 7 * 86400_000;
+const linkUsable = async (client, token) => Boolean((await client.query(
+  'SELECT 1 FROM household_links WHERE token_hash = $1 AND used_at IS NULL AND expires_at > $2',
+  [hashToken(String(token)), Date.now()])).rows[0]);
+
+/** Use up a household link inside the creating transaction (it rolls back with it). */
+async function claimLink(client, token) {
+  const { rows } = await client.query(
+    `UPDATE household_links SET used_at = $2 WHERE token_hash = $1 AND used_at IS NULL AND expires_at > $2 RETURNING id`,
+    [hashToken(String(token)), Date.now()]);
+  return rows[0]?.id ?? null;
+}
+const noteLinkUse = (client, linkId, householdId) =>
+  linkId && client.query('UPDATE household_links SET used_household_id = $2 WHERE id = $1', [linkId, householdId]);
+
+/** What a person is told when a household may not be made. */
+const noNewHouseholds = () => householdCreation() === 'invite'
+  ? 'A household link from the person who runs this server is needed to create a household, and this one is missing, used up or expired.'
+  : NO_NEW_HOUSEHOLDS;
+
+/** Describe a household link for the page it opens (nothing secret). */
+async function describeLink(token) {
+  if (!await linkUsable({ query }, token)) throw new Refused(404, 'This household link has expired or was already used.');
+  return { ok: true };
+}
+
+/** The link being used for this creation, if one is needed (not for the very first household). */
+async function usesLink(client, link) {
+  if (householdCreation() !== 'invite' || !link) return null;
+  if ((await client.query('SELECT COUNT(*) AS n FROM households')).rows[0].n < 1) return null;
+  const id = await claimLink(client, link);
+  if (!id) throw new Refused(403, noNewHouseholds());
+  return id;
 }
 
 const NO_NEW_HOUSEHOLDS = 'New households cannot be created here. Ask for an invite link.';
@@ -89,17 +126,20 @@ function householdFields(body) {
 
 async function signUp(body = {}) {
   needLocal();
-  if (!await canCreateHousehold('local')) throw new Refused(403, NO_NEW_HOUSEHOLDS);
+  const link = body.householdLink || null;
+  if (!await canCreateHousehold('local', { query }, link)) throw new Refused(403, noNewHouseholds());
   const account = await newAccount(body);
   const fields = householdFields(body);
 
   return transaction(async (client) => {
     await lockHouseholdCreation(client);
-    if (!await canCreateHousehold('local', client)) throw new Refused(403, NO_NEW_HOUSEHOLDS);
+    if (!await canCreateHousehold('local', client, link)) throw new Refused(403, noNewHouseholds());
     await assertEmailFree(client, account.email);
+    const linkId = await usesLink(client, link);
     const made = await createHousehold(client, {
       ...fields, ownerEmail: account.email, ownerName: account.name, passwordHash: account.passwordHash,
     });
+    await noteLinkUse(client, linkId, made.householdId);
     return made.userId;
   });
 }
@@ -111,12 +151,15 @@ async function createHouseholdFor(userId, body = {}) {
   const fields = householdFields(body);
   await assertNoHousehold({ query }, userId);
   const method = await methodOf(userId);
-  if (!await canCreateHousehold(method)) throw new Refused(403, NO_NEW_HOUSEHOLDS);
+  const link = body.householdLink || null;
+  if (!await canCreateHousehold(method, { query }, link)) throw new Refused(403, noNewHouseholds());
   await transaction(async (client) => {
     await lockHouseholdCreation(client);
     await assertNoHousehold(client, userId);
-    if (!await canCreateHousehold(method, client)) throw new Refused(403, NO_NEW_HOUSEHOLDS);
-    await createHousehold(client, { ...fields, userId, ownerName: name });
+    if (!await canCreateHousehold(method, client, link)) throw new Refused(403, noNewHouseholds());
+    const linkId = await usesLink(client, link);
+    const made = await createHousehold(client, { ...fields, userId, ownerName: name });
+    await noteLinkUse(client, linkId, made.householdId);
   });
 }
 
@@ -394,6 +437,11 @@ async function deleteAccount(userId, { password } = {}) {
 /** Delete a household, every record in it and its uploaded files. */
 async function deleteHousehold(householdId, userId, { password, confirm } = {}) {
   await reauth(userId, password);
+  await eraseHousehold(householdId, confirm);
+}
+
+/** Delete a household once its name has been typed. Used by the owner and by the operator. */
+async function eraseHousehold(householdId, confirm) {
   const files = await transaction(async (client) => {
     await lockHousehold(client, householdId);
     const household = (await client.query('SELECT name FROM households WHERE id = $1', [householdId])).rows[0];
@@ -408,8 +456,8 @@ async function deleteHousehold(householdId, userId, { password, confirm } = {}) 
 }
 
 module.exports = {
-  reauth, removeMemberAccess, removeMember, deleteAccount, deleteHousehold,
-  Refused, claimAttempt, clearAttempts, canCreateHousehold, methodOf, signUp, signIn, createHouseholdFor, addPassword,
+  reauth, eraseHousehold, removeMemberAccess, removeMember, deleteAccount, deleteHousehold,
+  Refused, claimAttempt, clearAttempts, canCreateHousehold, describeLink, LINK_MS, methodOf, signUp, signIn, createHouseholdFor, addPassword,
   createInvite, createProfileInvite, describeInvite, acceptInvite, joinWithInvite,
   createReset, createOwnerReset, describeReset, resetPassword,
 };
