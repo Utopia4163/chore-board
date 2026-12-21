@@ -30,6 +30,7 @@ app.use('/api/auth', require('./routes/signin'));
 
 app.use('/api', identify);
 app.use('/api', require('./routes/links')); // /api/invites, /api/members/:id/reset-link
+app.use('/api', require('./routes/kidmode'));
 app.use('/api/me', require('./routes/me'));
 app.use('/api/household', require('./routes/household'));
 app.use('/api/members', require('./routes/members'));

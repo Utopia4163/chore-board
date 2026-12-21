@@ -8,7 +8,7 @@
 
 // Links carry their token after "#", which browsers never send to a server.
 function linkToken() {
-  const match = location.hash.match(/^#(invite|reset)=([\w-]+)$/);
+  const match = location.hash.match(/^#(invite|reset|pair)=([\w-]+)$/);
   return match ? { kind: match[1], token: match[2] } : null;
 }
 
@@ -151,23 +151,26 @@ function signUpForm(state) {
 
 async function showLink({ kind, token }) {
   const state = await api('/api/auth/state');
-  if (kind === 'invite' && state.signedIn) {
-    if (state.hasHousehold) {
-      return showMessage('You are already signed in. To use this invite, sign out first, then open the link again.',
-        { label: 'Sign out', run: signOut });
-    }
-    return joinForm(token);
-  }
   let info;
   try {
     info = await api(`/api/auth/${kind}`, { method: 'POST', body: { token } });
   } catch (err) {
     return showMessage(err.message, { label: 'Continue', run: restart });
   }
+  if (kind === 'pair') return pairScreen(token, info, state);
+  if (kind === 'invite' && state.signedIn) {
+    if (state.hasHousehold) {
+      return showMessage('You are already signed in. To use this invite, sign out first, then open the link again.',
+        { label: 'Sign out', run: signOut });
+    }
+    return joinForm(token, info.profile);
+  }
   if (kind === 'invite') {
     // After single sign-on the browser comes back here without the link, so keep it.
     sessionStorage.setItem('cb-invite', token);
-    const heading = `<p>You’ve been invited to join ${esc(info.household)} as a ${info.role}.</p>`;
+    const heading = info.profile
+      ? `<p>You’ve been invited to take over ${esc(info.profile)}’s profile in ${esc(info.household)}, with everything already earned.</p>`
+      : `<p>You’ve been invited to join ${esc(info.household)} as a ${info.role}.</p>`;
     if (!state.local) {
       showScreen(`<h2>Join ${esc(info.household)}</h2>${heading}${providerButton(state, 'Continue with')}`);
       $('[data-provider]').addEventListener('click', () => goToProvider());
@@ -176,7 +179,7 @@ async function showLink({ kind, token }) {
     showForm({
       title: `Join ${esc(info.household)}`,
       intro: heading + providerButton(state) + (state.oidc ? '<p class="or">or make an account with a password</p>' : ''),
-      fields: nameField() + emailField() + newPasswordField(),
+      fields: (info.profile ? '' : nameField()) + emailField() + newPasswordField(),
       button: 'Join',
       path: '/api/auth/invite/accept',
       extra: { token },
@@ -194,11 +197,11 @@ async function showLink({ kind, token }) {
   }
 }
 
-/** Signed in through a provider, with an invite link: choose a display name and join. */
-function joinForm(token) {
+/** Signed in through a provider, with an invite link: choose a display name (or take over a profile) and join. */
+function joinForm(token, profile) {
   showForm({
-    title: 'Join the household',
-    fields: nameField(),
+    title: profile ? `Take over ${esc(profile)}’s profile` : 'Join the household',
+    fields: profile ? '' : nameField(),
     button: 'Join',
     path: '/api/auth/invite/join',
     extra: { token },
@@ -207,9 +210,16 @@ function joinForm(token) {
 }
 
 /** Signed in but in no household: join with a saved invite, create one, or ask for a link. */
-function showNoHousehold(state) {
+async function showNoHousehold(state) {
   const token = sessionStorage.getItem('cb-invite');
-  if (token) return joinForm(token);
+  if (token) {
+    try {
+      const info = await api('/api/auth/invite', { method: 'POST', body: { token } });
+      return joinForm(token, info.profile);
+    } catch {
+      sessionStorage.removeItem('cb-invite'); // used up or expired
+    }
+  }
   if (state.canCreateHousehold) {
     return showForm({
       title: 'Create your household',
@@ -285,10 +295,11 @@ function mayReset(member) {
   return member.role === 'kid' || S.me.household.isOwner;
 }
 
-function linkModal(title, explain, url) {
+function linkModal(title, explain, url, qr = '') {
   const root = openModal(`
     <h2>${title}</h2>
     <p>${explain}</p>
+    ${qr ? `<div class="qr">${qr}</div>` : ''}
     <div class="field"><input type="text" readonly value="${esc(url)}"></div>
     <div class="modal-actions">
       <button type="button" class="btn ghost" data-close>Done</button>

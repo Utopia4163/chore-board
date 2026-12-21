@@ -12,8 +12,9 @@ const crypto = require('crypto');
 
 const MEMBER_SELECT = `
   SELECT m.id, u.email, m.name, m.avatar, m.role, m.is_owner, m.created_at,
-         u.has_password
-    FROM memberships m LEFT JOIN users u ON u.id = m.user_id`;
+         u.has_password, p.member_id IS NOT NULL AS has_pin
+    FROM memberships m LEFT JOIN users u ON u.id = m.user_id
+    LEFT JOIN member_pins p ON p.member_id = m.id`;
 
 const CHORE_SELECT = `
   SELECT c.*,
@@ -80,6 +81,14 @@ function createStore(client, hid) {
   async function updateMemberProfile(id, { name, avatar }) {
     await update('memberships', id, { name, avatar });
     return getMemberById(id);
+  }
+
+  /** A kid with no account: parents add them, and may later link an account or pair devices. */
+  async function createProfile({ name, avatar }) {
+    const { rows } = await client.query(
+      `INSERT INTO memberships (household_id, name, avatar, role, created_at) VALUES ($1, $2, $3, 'kid', $4) RETURNING id`,
+      [hid, name, avatar, Date.now()]);
+    return getMemberById(rows[0].id);
   }
 
   async function setMemberRole(id, role) {
@@ -325,7 +334,7 @@ function createStore(client, hid) {
 
   return {
     getHousehold, updateHousehold,
-    getMemberById, parentCount, isOwner, updateMemberProfile, setMemberRole, listMembers, balances,
+    getMemberById, parentCount, isOwner, updateMemberProfile, createProfile, setMemberRole, listMembers, balances,
     listChores, getChore, createChore, updateChore, deleteChore, setChoreStatus, approveChore,
     ensureShareToken, getChoreByToken,
     listChoreMedia, getChoreMedia, addChoreMedia, deleteChoreMedia, deleteChoreProof,

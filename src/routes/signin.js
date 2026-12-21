@@ -10,7 +10,8 @@ const oidc = require('../oidc');
 const { localSignIn, oidcSettings } = require('../config');
 const { query } = require('../db');
 const route = require('../route');
-const { startSession, sessionUser, endSession } = require('../sessions');
+const { startSession, sessionInfo, sessionUser, endSession } = require('../sessions');
+const kidmode = require('../kidmode');
 const { findMembershipByUser } = require('../db');
 
 const router = express.Router();
@@ -23,9 +24,10 @@ const signsIn = (action, status = 200) => route(async (req, res) => {
 
 /** The signed-in account, who must exist; a response is sent otherwise. */
 const needUser = (handler) => route(async (req, res) => {
-  const userId = await sessionUser(req, res);
-  if (!userId) return res.status(401).json({ error: 'Please sign in' });
-  await handler(req, res, userId);
+  const session = await sessionInfo(req, res);
+  if (!session?.userId) return res.status(401).json({ error: 'Please sign in' });
+  if (session.actingId) return res.status(403).json({ error: 'Ask a parent to do this' });
+  await handler(req, res, session.userId);
 });
 
 router.get('/state', route(async (req, res) => {
@@ -78,6 +80,10 @@ router.post('/password', needUser(async (req, res, userId) => {
 }));
 
 router.post('/logout', route(async (req, res) => {
+  const session = await sessionInfo(req, res);
+  if (session && (session.kind === 'device' || session.actingId)) {
+    return res.status(403).json({ error: 'Ask a parent to do this' });
+  }
   await endSession(req, res);
   res.json({ ok: true });
 }));
@@ -85,6 +91,11 @@ router.post('/logout', route(async (req, res) => {
 // Tokens travel in the body, never in a URL that could end up in a log.
 router.post('/invite', route(async (req, res) => res.json(await accounts.describeInvite(req.body?.token))));
 router.post('/invite/accept', signsIn(accounts.acceptInvite, 201));
+router.post('/pair', route(async (req, res) => res.json(await kidmode.describePairing(req.body?.token))));
+router.post('/pair/accept', route(async (req, res) => {
+  await kidmode.pairDevice(req, res, req.body || {});
+  res.status(201).json({ ok: true });
+}));
 router.post('/reset', route(async (req, res) => res.json(await accounts.describeReset(req.body?.token))));
 router.post('/reset/complete', signsIn(accounts.resetPassword));
 

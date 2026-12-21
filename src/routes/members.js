@@ -10,8 +10,11 @@ const { requireParent } = require('../auth');
 
 const router = express.Router();
 
-router.get('/', handle(async (_req, res, db, after) => {
-  res.json({ members: await db.listMembers() });
+router.get('/', handle(async (req, res, db, after) => {
+  const members = await db.listMembers();
+  // Kids see who is in the family, and their own email, not everyone's.
+  res.json({ members: req.member.role === 'parent' ? members
+    : members.map(({ email, ...rest }) => (rest.id === req.member.id ? { email, ...rest } : rest)) });
 }));
 
 router.patch('/:id/role', requireParent, handle(async (req, res, db, after) => {

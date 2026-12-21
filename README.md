@@ -38,6 +38,24 @@ If the owner forgets their password, run this on the server:
 docker compose exec app node scripts/reset-password.js
 ```
 
+## Kids and devices
+
+Parents can add a kid who has no account (Family tab, **Add a kid**), then
+choose **Access** on their row:
+
+- **Pair a device**: a QR code or link, single use and valid for 15 minutes.
+  Opening it on the kid's own phone or tablet signs that device in as them, with
+  no password, until a parent removes it from the Family tab.
+- **Link their own account**: a single-use link (7 days) that attaches a new
+  email or single-sign-on account to the same profile, keeping its history.
+- **PIN**: optional. It only stops others picking that profile on a shared device.
+
+On a shared device, a signed-in parent opens **Profile, Kid mode** and picks a
+kid in one tap. The server then treats every request as the kid's, so a kid has
+a kid's permissions and cannot sign out or reach account settings. Only the
+parent's PIN (set the first time) ends kid mode; wrong guesses cost a growing
+delay on that device.
+
 ## Single sign-on (optional)
 
 An instance can offer one OpenID Connect provider (Google, Authelia, Keycloak,
