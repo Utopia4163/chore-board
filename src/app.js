@@ -15,7 +15,9 @@ const PUBLIC_DIR = path.join(__dirname, '..', 'public');
 
 const app = express();
 app.disable('x-powered-by');
-app.use(express.json({ limit: '256kb' }));
+// Postgres text cannot hold NUL characters, so drop them on the way in.
+const noNul = (_key, value) => (typeof value === 'string' ? value.replaceAll('\u0000', '') : value);
+app.use(express.json({ limit: '256kb', reviver: noNul }));
 
 // Says the process is up. Deliberately does not touch the database.
 app.get('/api/health', (_req, res) => res.json({ ok: true, app: 'chore-board' }));
@@ -52,6 +54,14 @@ app.use(express.static(PUBLIC_DIR, {
 app.get('*', (req, res, next) => {
   if (req.path.startsWith('/api/')) return next();
   sendShell(req, res);
+});
+
+// Anything thrown lands here. Client errors keep their status; details of the
+// rest stay in the log.
+app.use((err, _req, res, _next) => {
+  const status = err.status >= 400 && err.status < 500 ? err.status : 500;
+  if (status === 500) console.error('[error]', err);
+  res.status(status).json({ error: status === 500 ? 'Something went wrong' : 'Bad request' });
 });
 
 module.exports = app;
