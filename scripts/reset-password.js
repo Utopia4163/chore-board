@@ -17,7 +17,7 @@ const { createOwnerReset } = require('../src/accounts');
   } else {
     console.error(result.owners.length
       ? `Say which owner:\n${result.owners.map((e) => `  ${e}`).join('\n')}`
-      : 'No household owner with that email.');
+      : 'No household owner with a password' + (process.argv[2] ? ' and that email.' : '.'));
     process.exitCode = 1;
   }
 })()

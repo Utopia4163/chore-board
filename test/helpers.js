@@ -61,6 +61,7 @@ async function startApp({ appUrl = 'https://chores.example.test/' } = {}) {
     const raw = Buffer.isBuffer(body);
     const res = await fetch(base + url, {
       method,
+      redirect: 'manual',
       headers: { ...(raw ? {} : { 'content-type': 'application/json' }), ...headers },
       body: raw ? body : body && JSON.stringify(body),
     });

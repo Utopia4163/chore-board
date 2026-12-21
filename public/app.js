@@ -1204,6 +1204,7 @@ function profileModal() {
         <div class="emoji-grid">${EMOJIS.map((e) => `<button type="button" data-em="${e}" class="${e === avatar ? 'on' : ''}">${e}</button>`).join('')}</div></div>
       <div class="field"><label>Signed in as</label>
         <input type="text" disabled value="${esc(m.email)} · ${m.role}"></div>
+      <button type="button" class="btn ghost wide" data-action="methods">🔑 Sign-in methods</button>
       <button type="button" class="btn ghost wide" data-action="sign-out">🚪 Sign out</button>
       ${S.me.household.isOwner ? '<button type="button" class="btn ghost wide" data-action="household">⚙️ Household settings</button>' : ''}
       <button type="button" class="btn ghost reload" data-reload>🔄 Refresh app</button>
@@ -1278,6 +1279,7 @@ document.addEventListener('click', (e) => {
     case 'invite':     return inviteModal();
     case 'reset-link': return createResetLink(S.members.find((m) => m.id === id));
     case 'sign-out':   return signOut();
+    case 'methods':    return methodsModal();
     case 'media': {
       const url = mediaUrl(el.dataset.chore, el.dataset.id);
       openModal(el.dataset.kind === 'image'
