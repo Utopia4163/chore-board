@@ -682,6 +682,7 @@ main {
 .field label { display: block; font-weight: 800; font-size: .82rem; margin-bottom: 5px; color: var(--ink-soft); }
 
 .field input[type="text"], .field input[type="number"], .field input[type="datetime-local"],
+.field input[type="email"], .field input[type="password"],
 .field select, .field textarea {
   width: 100%;
   border: 2px solid var(--card-edge);
@@ -763,3 +764,11 @@ main {
   text-align: center;
 }
 #toast.show { opacity: 1; transform: translateX(-50%); }
+
+/* ─── Signed out ─────────────────────────────────────────────────────────── */
+body.signed-out .avatar-chip, body.signed-out .dock, body.signed-out .fab { display: none; }
+.signin { max-width: 380px; margin: 12px auto; }
+.signin h2 { margin-bottom: 12px; }
+.signin p { margin-bottom: 12px; }
+.signin .btn { width: 100%; margin-top: 8px; }
+.signin .error { color: var(--coral); font-weight: 800; min-height: 1.4em; }

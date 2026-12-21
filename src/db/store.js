@@ -11,7 +11,8 @@
 const crypto = require('crypto');
 
 const MEMBER_SELECT = `
-  SELECT m.id, u.email, m.name, m.avatar, m.role, m.created_at
+  SELECT m.id, u.email, m.name, m.avatar, m.role, m.is_owner, m.created_at,
+         m.user_id IS NOT NULL AS has_account
     FROM memberships m LEFT JOIN users u ON u.id = m.user_id`;
 
 const CHORE_SELECT = `

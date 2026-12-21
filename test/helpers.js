@@ -15,10 +15,10 @@ async function admin(sql) {
 }
 
 /** Start the app on a fresh database and data directory; returns helpers to drive it over HTTP. */
-async function startApp() {
+async function startApp({ appUrl = 'https://chores.example.test/' } = {}) {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'chore-board-test-'));
   process.env.DATA_DIR = dataDir;
-  process.env.APP_URL = 'https://chores.example.test/';
+  process.env.APP_URL = appUrl;
   const database = `cbtest_${crypto.randomBytes(6).toString('hex')}`;
   await admin(`CREATE DATABASE ${database}`);
   const url = new URL(ADMIN_URL);
@@ -28,13 +28,36 @@ async function startApp() {
   await db.migrate();
 
   const app = require('../src/app');
+  const { startSession } = require('../src/sessions');
+  const userIds = new Map(); // by short name
+
+  /** A signed-in person by short name: the first makes the household, later ones join as kids. */
+  async function cookieFor(who) {
+    const email = `${who}@example.test`;
+    const name = who.charAt(0).toUpperCase() + who.slice(1);
+    let userId = userIds.get(who)
+      || (await db.query('SELECT id FROM users WHERE email = $1', [email])).rows[0]?.id;
+    if (!userId) {
+      userId = await db.transaction(async (client) => {
+        await db.lockHouseholdCreation(client);
+        const first = (await client.query('SELECT id FROM households ORDER BY id LIMIT 1')).rows[0];
+        if (first) return (await db.createAccountMember(client, { householdId: first.id, email, name, role: 'kid' })).user_id;
+        return (await db.createHousehold(client, { name: 'My household', ownerEmail: email, ownerName: name })).userId;
+      });
+    }
+    userIds.set(who, userId);
+    // A new session each time, so tests that move the clock never hold a stale one.
+    let cookie;
+    await startSession({ headers: {} }, { cookie: (n, v) => { cookie = `${n}=${v}`; } }, userId);
+    return cookie;
+  }
   const server = app.listen(0);
   await new Promise((resolve) => server.once('listening', resolve));
   const base = `http://127.0.0.1:${server.address().port}`;
 
-  /** Make a request as the given person (temporary identity). */
+  /** Make a request as the given person, or signed out. */
   async function as(who, method, url, body, headers = {}) {
-    process.env.TEMP_IDENTITY_EMAIL = who ? `${who}@example.test` : '';
+    if (who) headers = { cookie: await cookieFor(who), ...headers };
     const raw = Buffer.isBuffer(body);
     const res = await fetch(base + url, {
       method,
@@ -44,8 +67,13 @@ async function startApp() {
     const text = await res.text();
     let json = null;
     try { json = JSON.parse(text); } catch { /* not JSON */ }
-    return { status: res.status, text, json };
+    return { status: res.status, text, json, headers: res.headers };
   }
+
+  /** The membership row behind a short name. */
+  const membership = async (who) => (await db.query(
+    'SELECT m.id, m.household_id FROM memberships m JOIN users u ON u.id = m.user_id WHERE u.email = $1',
+    [`${who}@example.test`])).rows[0];
 
   async function stop() {
     server.closeAllConnections();
@@ -55,7 +83,7 @@ async function startApp() {
     fs.rmSync(dataDir, { recursive: true, force: true });
   }
 
-  return { as, stop, db, dataDir, mediaDir: path.join(dataDir, 'media') };
+  return { as, stop, db, membership, base, dataDir, mediaDir: path.join(dataDir, 'media') };
 }
 
 module.exports = { startApp };

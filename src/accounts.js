@@ -1,0 +1,252 @@
+/**
+ * accounts.js — local accounts, household creation, invite and password-reset
+ * links. These run across households, as the connecting role, so every query on
+ * household data here names its household.
+ */
+
+'use strict';
+
+const { APP_URL, householdCreation, PRIVATE_ADDRESS } = require('./config');
+const { query, transaction, createHousehold, createAccountMember, lockHouseholdCreation } = require('./db');
+const { hashPassword, verifyPassword, validPassword, MIN_LENGTH } = require('./password');
+const { newToken, hashToken } = require('./tokens');
+const { cleanCurrency, cleanTimeZone } = require('./household');
+
+const INVITE_MS = 7 * 86400_000;
+const RESET_MS = 86400_000;
+const FREE_FAILURES = 4;          // then each failure doubles the wait…
+const FIRST_DELAY_MS = 30_000;
+const MAX_DELAY_MS = 15 * 60_000; // …up to this
+const FORGET_MS = 86400_000;
+
+/** An error whose message is meant for the person making the request. */
+class Refused extends Error {
+  constructor(status, message, extra) {
+    super(message);
+    this.refused = true;
+    this.status = status;
+    Object.assign(this, extra);
+  }
+}
+
+// ─── Input ───────────────────────────────────────────────────────────────────
+
+const cleanEmail = (value) => {
+  const s = typeof value === 'string' ? value.trim().toLowerCase() : '';
+  return s.length <= 254 && /^[^\s@]+@[^\s@]+$/.test(s) ? s : null;
+};
+const cleanName = (value) => (typeof value === 'string' ? value.trim().slice(0, 60) : '');
+
+/** Validate the fields that make a new account, and hash the password. */
+async function newAccount({ name, email, password } = {}) {
+  const account = { name: cleanName(name), email: cleanEmail(email) };
+  if (!account.name) throw new Refused(400, 'Your name is required');
+  if (!account.email) throw new Refused(400, 'Enter an email address to sign in with');
+  if (!validPassword(password)) throw new Refused(400, `Use a password of at least ${MIN_LENGTH} characters`);
+  account.passwordHash = await hashPassword(password);
+  return account;
+}
+
+async function assertEmailFree(client, email) {
+  const { rows } = await client.query('SELECT 1 FROM users WHERE email = $1', [email]);
+  if (rows[0]) throw new Refused(409, 'That email already has an account. Sign in instead.');
+}
+
+// ─── Creating a household ────────────────────────────────────────────────────
+
+/**
+ * Whether a new household may be made with a local account. The first one
+ * always may. After that the instance must be open AND private: open sign-up
+ * on a public address is for OIDC accounts only.
+ */
+async function canCreateHousehold(client = { query }) {
+  if (householdCreation() === 'open' && PRIVATE_ADDRESS) return true;
+  const { rows } = await client.query('SELECT 1 FROM households LIMIT 1');
+  return !rows[0];
+}
+
+async function signUp(body = {}) {
+  if (!await canCreateHousehold()) throw new Refused(403, 'New households cannot be created here. Ask for an invite link.');
+  const account = await newAccount(body);
+  const householdName = cleanName(body.householdName) || 'My household';
+  const currency = body.currency === undefined ? '$' : cleanCurrency(body.currency);
+  if (!currency) throw new Refused(400, 'Currency must be 1 to 5 characters, such as $ or CHF');
+
+  return transaction(async (client) => {
+    await lockHouseholdCreation(client);
+    if (!await canCreateHousehold(client)) throw new Refused(403, 'New households cannot be created here. Ask for an invite link.');
+    await assertEmailFree(client, account.email);
+    const made = await createHousehold(client, {
+      name: householdName, currency, timeZone: cleanTimeZone(body.timeZone),
+      ownerEmail: account.email, ownerName: account.name, passwordHash: account.passwordHash,
+    });
+    return made.userId;
+  });
+}
+
+// ─── Signing in ──────────────────────────────────────────────────────────────
+
+/**
+ * Count an attempt before checking it, in one statement, so that parallel
+ * guesses cannot all slip in ahead of the delay. Success clears the count.
+ */
+async function claimAttempt(key) {
+  const now = Date.now();
+  await query('DELETE FROM login_attempts WHERE last_at < $1', [now - FORGET_MS]);
+  const { rows } = await query(
+    `INSERT INTO login_attempts AS a (key, failures, next_at, last_at) VALUES ($1, 1, 0, $2)
+     ON CONFLICT (key) DO UPDATE SET
+       failures = a.failures + 1,
+       next_at = CASE WHEN a.failures + 1 > $3
+                      THEN $2 + LEAST($4 * power(2, LEAST(a.failures - $3, 20)), $5)::bigint ELSE 0 END,
+       last_at = $2
+     WHERE a.next_at <= $2
+     RETURNING failures`,
+    [key, now, FREE_FAILURES, FIRST_DELAY_MS, MAX_DELAY_MS]);
+  if (rows[0]) return;
+  const held = (await query('SELECT next_at FROM login_attempts WHERE key = $1', [key])).rows[0];
+  const seconds = Math.max(1, Math.ceil(((held?.next_at || now) - now) / 1000));
+  throw new Refused(429, `Too many tries. Wait ${seconds > 90 ? `${Math.ceil(seconds / 60)} minutes` : `${seconds} seconds`} and try again.`,
+    { retryAfter: seconds });
+}
+
+async function signIn({ email, password } = {}) {
+  const address = cleanEmail(email);
+  if (!address) throw new Refused(401, 'Wrong email or password');
+  await claimAttempt(address);
+  const user = (await query('SELECT id, password_hash FROM users WHERE email = $1', [address])).rows[0];
+  if (!await verifyPassword(password, user?.password_hash)) throw new Refused(401, 'Wrong email or password');
+  await query('DELETE FROM login_attempts WHERE key = $1', [address]);
+  return user.id;
+}
+
+// ─── Invite links ────────────────────────────────────────────────────────────
+
+// Parents invite kids; only the owner adds parents.
+const mayInvite = (actor, role) => actor.role === 'parent' && (role === 'kid' || actor.is_owner);
+
+async function createInvite(householdId, actor, role) {
+  if (!['parent', 'kid'].includes(role)) throw new Refused(400, 'role must be parent or kid');
+  if (!mayInvite(actor, role)) throw new Refused(403, 'Only the household owner can invite a parent');
+  const token = newToken();
+  const expiresAt = Date.now() + INVITE_MS;
+  await query('DELETE FROM invites WHERE expires_at < $1', [Date.now()]);
+  await query('INSERT INTO invites (token_hash, household_id, role, created_by, expires_at) VALUES ($1, $2, $3, $4, $5)',
+    [hashToken(token), householdId, role, actor.id, expiresAt]);
+  return { url: `${APP_URL}/#invite=${token}`, role, expiresAt };
+}
+
+/** The invite behind a token, if it is still good and its sender could still send it. */
+async function findInvite(client, token, lock = '') {
+  const { rows } = await client.query(
+    `SELECT i.household_id, i.role, h.name AS household_name, m.role AS actor_role, m.is_owner
+       FROM invites i
+       JOIN households h ON h.id = i.household_id
+       JOIN memberships m ON m.id = i.created_by
+      WHERE i.token_hash = $1 AND i.expires_at > $2 ${lock}`,
+    [hashToken(token), Date.now()]);
+  const invite = rows[0];
+  if (!invite || !mayInvite({ role: invite.actor_role, is_owner: invite.is_owner }, invite.role)) {
+    throw new Refused(404, 'This invite link has expired or was already used');
+  }
+  return invite;
+}
+
+async function describeInvite(token) {
+  const invite = await findInvite({ query }, token);
+  return { household: invite.household_name, role: invite.role };
+}
+
+async function acceptInvite(body = {}) {
+  await findInvite({ query }, body.token); // do not hash passwords for dead links
+  const account = await newAccount(body);
+  return transaction(async (client) => {
+    const invite = await findInvite(client, body.token, 'FOR UPDATE OF i');
+    await assertEmailFree(client, account.email);
+    const member = await createAccountMember(client, { householdId: invite.household_id, role: invite.role, ...account });
+    await client.query('DELETE FROM invites WHERE token_hash = $1', [hashToken(body.token)]);
+    return member.user_id;
+  });
+}
+
+// ─── Password reset links ────────────────────────────────────────────────────
+
+/**
+ * Who may reset whom: parents reset kids, the owner resets other parents, and
+ * the owner can only be reset by the server command.
+ */
+function mayReset(actor, target) {
+  if (actor.id === target.id || target.is_owner || actor.role !== 'parent') return false;
+  return target.role === 'kid' || actor.is_owner;
+}
+
+async function issueReset(userId, createdBy) {
+  const token = newToken();
+  const expiresAt = Date.now() + RESET_MS;
+  await query('DELETE FROM password_resets WHERE user_id = $1 OR expires_at < $2', [userId, Date.now()]);
+  await query('INSERT INTO password_resets (token_hash, user_id, created_by, expires_at) VALUES ($1, $2, $3, $4)',
+    [hashToken(token), userId, createdBy, expiresAt]);
+  return { url: `${APP_URL}/#reset=${token}`, expiresAt };
+}
+
+async function createReset(householdId, actor, memberId) {
+  const { rows } = await query(
+    'SELECT id, user_id, role, is_owner FROM memberships WHERE household_id = $1 AND id = $2',
+    [householdId, memberId]);
+  const target = rows[0];
+  if (!target) throw new Refused(404, 'No such member');
+  if (!mayReset(actor, target)) throw new Refused(403, 'You cannot reset this password');
+  if (!target.user_id) throw new Refused(400, 'This person does not sign in with a password');
+  return issueReset(target.user_id, actor.id);
+}
+
+/** For the server command: a reset link for a household owner. */
+async function createOwnerReset(email) {
+  const { rows } = await query(
+    `SELECT u.id, u.email FROM users u JOIN memberships m ON m.user_id = u.id
+      WHERE m.is_owner AND ($1::text IS NULL OR u.email = $1) ORDER BY u.email`,
+    [email ? String(email).trim().toLowerCase() : null]);
+  if (rows.length !== 1) return { owners: rows.map((r) => r.email) };
+  return { email: rows[0].email, ...await issueReset(rows[0].id, null) };
+}
+
+async function findReset(client, token, lock = '') {
+  const { rows } = await client.query(
+    `SELECT r.user_id, r.created_by, u.email FROM password_resets r JOIN users u ON u.id = r.user_id
+      WHERE r.token_hash = $1 AND r.expires_at > $2 ${lock}`,
+    [hashToken(token), Date.now()]);
+  const reset = rows[0];
+  let allowed = Boolean(reset);
+  if (reset?.created_by) {
+    const pair = (await client.query(
+      `SELECT a.id, a.role, a.is_owner, t.id AS target_id, t.role AS target_role, t.is_owner AS target_owner
+         FROM memberships a JOIN memberships t ON t.household_id = a.household_id
+        WHERE a.id = $1 AND t.user_id = $2`,
+      [reset.created_by, reset.user_id])).rows[0];
+    allowed = Boolean(pair) && mayReset(pair, { id: pair.target_id, role: pair.target_role, is_owner: pair.target_owner });
+  }
+  if (!allowed) throw new Refused(404, 'This reset link has expired or was already used');
+  return reset;
+}
+
+const describeReset = async (token) => ({ email: (await findReset({ query }, token)).email });
+
+async function resetPassword({ token, password } = {}) {
+  await findReset({ query }, token);
+  if (!validPassword(password)) throw new Refused(400, `Use a password of at least ${MIN_LENGTH} characters`);
+  const passwordHash = await hashPassword(password);
+  return transaction(async (client) => {
+    const reset = await findReset(client, token, 'FOR UPDATE OF r');
+    await client.query('UPDATE users SET password_hash = $2 WHERE id = $1', [reset.user_id, passwordHash]);
+    await client.query('DELETE FROM password_resets WHERE user_id = $1', [reset.user_id]);
+    await client.query('DELETE FROM sessions WHERE user_id = $1', [reset.user_id]);
+    await client.query('DELETE FROM login_attempts WHERE key = $1', [reset.email]);
+    return reset.user_id;
+  });
+}
+
+module.exports = {
+  Refused, canCreateHousehold, signUp, signIn,
+  createInvite, describeInvite, acceptInvite,
+  createReset, createOwnerReset, describeReset, resetPassword,
+};

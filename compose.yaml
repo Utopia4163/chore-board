@@ -3,11 +3,11 @@ services:
     build: .
     restart: unless-stopped
     ports:
-      # Only this computer can reach it: there is no sign-in yet.
+      # Only this computer can reach it. Early development: see the README.
       - "127.0.0.1:3000:3000"
     environment:
       APP_URL: ${APP_URL:-http://localhost:3000}
-      TEMP_IDENTITY_EMAIL: ${TEMP_IDENTITY_EMAIL:-parent@example.com}
+      HOUSEHOLD_CREATION: ${HOUSEHOLD_CREATION:-closed}
       DATABASE_URL: postgres://choreboard:${POSTGRES_PASSWORD:-choreboard}@db:5432/choreboard
     volumes:
       - appdata:/data

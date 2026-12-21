@@ -90,59 +90,45 @@ async function inHousehold(householdId, { lock = false } = {}, fn) {
 
 // ─── Cross-household lookups ─────────────────────────────────────────────────
 
-async function findMembership(email) {
-  const { rows } = await getPool().query(
-    `SELECT m.id, m.household_id FROM memberships m JOIN users u ON u.id = m.user_id WHERE u.email = $1`,
-    [email]);
+/** A query as the connecting role: accounts and lookups across households. */
+const query = (text, params) => getPool().query(text, params);
+
+async function findMembershipByUser(userId) {
+  const { rows } = await query('SELECT id, household_id FROM memberships WHERE user_id = $1', [userId]);
   return rows[0];
 }
 
+/** Serialise household creation, so "only the first" stays true. */
+const lockHouseholdCreation = (client) => client.query('SELECT pg_advisory_xact_lock($1, 0)', [LOCK_BOOTSTRAP]);
+
 /** Create a household with its owner. Settings must already be validated. */
-async function createHousehold(client, { name, ownerEmail, ownerName, currency = '$', timeZone = null }) {
-  const at = Date.now();
+async function createHousehold(client, { name, ownerEmail, ownerName, passwordHash = null, currency = '$', timeZone = null }) {
   const household = (await client.query(
     'INSERT INTO households (name, currency, time_zone, created_at) VALUES ($1, $2, $3, $4) RETURNING id',
-    [name, currency, timeZone, at])).rows[0];
+    [name, currency, timeZone, Date.now()])).rows[0];
   const member = await createAccountMember(client, {
-    householdId: household.id, email: ownerEmail, name: ownerName, role: 'parent', isOwner: true,
+    householdId: household.id, email: ownerEmail, name: ownerName, passwordHash, role: 'parent', isOwner: true,
   });
-  return { householdId: household.id, memberId: member.id };
+  return { householdId: household.id, memberId: member.id, userId: member.user_id };
 }
 
-async function createAccountMember(client, { householdId, email, name, role, isOwner = false }) {
+async function createAccountMember(client, { householdId, email, name, role, passwordHash = null, isOwner = false }) {
   const at = Date.now();
   const user = (await client.query(
-    'INSERT INTO users (email, created_at) VALUES ($1, $2) RETURNING id', [email, at])).rows[0];
+    'INSERT INTO users (email, password_hash, created_at) VALUES ($1, $2, $3) RETURNING id',
+    [email, passwordHash, at])).rows[0];
   return (await client.query(
     `INSERT INTO memberships (household_id, user_id, name, role, is_owner, created_at)
-     VALUES ($1, $2, $3, $4, $5, $6) RETURNING id, household_id`,
+     VALUES ($1, $2, $3, $4, $5, $6) RETURNING id, household_id, user_id`,
     [householdId, user.id, name, role, isOwner, at])).rows[0];
 }
 
-/**
- * TEMPORARY, for the temporary identity only: the first person creates the
- * household, anyone else joins it as a kid. Replaced by real sign-up.
- */
-async function joinFirstHousehold(email, name) {
-  return transaction(async (client) => {
-    await client.query('SELECT pg_advisory_xact_lock($1, 0)', [LOCK_BOOTSTRAP]);
-    const existing = (await client.query(
-      'SELECT m.id, m.household_id FROM memberships m JOIN users u ON u.id = m.user_id WHERE u.email = $1',
-      [email])).rows[0];
-    if (existing) return existing;
-    const first = (await client.query('SELECT id FROM households ORDER BY id LIMIT 1')).rows[0];
-    if (first) return createAccountMember(client, { householdId: first.id, email, name, role: 'kid' });
-    const made = await createHousehold(client, { name: 'My household', ownerEmail: email, ownerName: name });
-    return { id: made.memberId, household_id: made.householdId };
-  });
-}
-
 async function householdForShareToken(token) {
-  const { rows } = await getPool().query('SELECT household_id FROM chores WHERE share_token = $1', [token]);
+  const { rows } = await query('SELECT household_id FROM chores WHERE share_token = $1', [token]);
   return rows[0]?.household_id;
 }
 
 module.exports = {
-  migrate, close, transaction, inHousehold,
-  findMembership, createHousehold, createAccountMember, joinFirstHousehold, householdForShareToken,
+  migrate, close, transaction, inHousehold, query,
+  findMembershipByUser, lockHouseholdCreation, createHousehold, createAccountMember, householdForShareToken,
 };
