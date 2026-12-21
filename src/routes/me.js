@@ -8,6 +8,9 @@ const express = require('express');
 const { handle } = require('../handle');
 const portability = require('../portability');
 const operator = require('../operator');
+const privacy = require('../privacy');
+const route = require('../route');
+const { query } = require('../db');
 
 const EMOJI_RE = /^\p{Extended_Pictographic}/u;
 
@@ -32,8 +35,18 @@ router.get('/', handle(async (req, res, db, after) => {
         canImport: await db.isEmpty(),
       }),
       isOwner,
+      starterJobs: req.member.role === 'parent' && !(await db.listChores()).length,
     },
   });
+}));
+
+router.post('/privacy/accept', route(async (req, res) => {
+  const page = privacy.current();
+  if (!page) return res.status(404).json({ error: 'There is no privacy page to accept' });
+  if (req.body?.version !== page.version) return res.status(409).json({ error: 'The privacy and terms just changed. Reload to read the new version.', code: 'privacy_changed' });
+  if (!req.session.userId || req.session.acting) return res.status(403).json({ error: 'Ask a parent to do this' });
+  await privacy.record({ query }, req.session.userId, page.version);
+  res.json({ ok: true });
 }));
 
 router.patch('/', handle(async (req, res, db, after) => {

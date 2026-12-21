@@ -11,6 +11,7 @@ const { query, transaction, inHousehold, lockHousehold, createHousehold, createA
 const { unlinkMedia, dropHouseholdMedia } = require('./media');
 const { hashPassword, verifyPassword, validPassword, MIN_LENGTH } = require('./password');
 const { newToken, hashToken } = require('./tokens');
+const privacy = require('./privacy');
 const { cleanCurrency, cleanTimeZone } = require('./household');
 
 const INVITE_MS = 7 * 86400_000;
@@ -81,6 +82,15 @@ async function canCreateHousehold(method = 'local', client = { query }, link = n
   return householdCreation() === 'open' && (method === 'oidc' || PRIVATE_ADDRESS);
 }
 
+/** When a privacy page is set, creating or joining a household means accepting it. */
+function needPrivacy(body) {
+  const page = privacy.current();
+  if (page && !privacy.truthy(body.acceptPrivacy)) {
+    throw Object.assign(new Refused(400, 'Please read and accept the privacy and terms to continue'), { code: 'privacy' });
+  }
+  return page;
+}
+
 const LINK_MS = 7 * 86400_000;
 const linkUsable = async (client, token) => Boolean((await client.query(
   'SELECT 1 FROM household_links WHERE token_hash = $1 AND used_at IS NULL AND expires_at > $2',
@@ -128,6 +138,7 @@ async function signUp(body = {}) {
   needLocal();
   const link = body.householdLink || null;
   if (!await canCreateHousehold('local', { query }, link)) throw new Refused(403, noNewHouseholds());
+  const page = needPrivacy(body);
   const account = await newAccount(body);
   const fields = householdFields(body);
 
@@ -140,6 +151,7 @@ async function signUp(body = {}) {
       ...fields, ownerEmail: account.email, ownerName: account.name, passwordHash: account.passwordHash,
     });
     await noteLinkUse(client, linkId, made.householdId);
+    if (page) await privacy.record(client, made.userId, page.version);
     return made.userId;
   });
 }
@@ -153,6 +165,7 @@ async function createHouseholdFor(userId, body = {}) {
   const method = await methodOf(userId);
   const link = body.householdLink || null;
   if (!await canCreateHousehold(method, { query }, link)) throw new Refused(403, noNewHouseholds());
+  const page = needPrivacy(body);
   await transaction(async (client) => {
     await lockHouseholdCreation(client);
     await assertNoHousehold(client, userId);
@@ -160,6 +173,7 @@ async function createHouseholdFor(userId, body = {}) {
     const linkId = await usesLink(client, link);
     const made = await createHousehold(client, { ...fields, userId, ownerName: name });
     await noteLinkUse(client, linkId, made.householdId);
+    if (page) await privacy.record(client, userId, page.version);
   });
 }
 
@@ -276,19 +290,22 @@ async function joinHousehold(client, invite, { userId = null, name, email, passw
 async function acceptInvite(body = {}) {
   needLocal();
   const first = await findInvite({ query }, body.token); // do not hash passwords for dead links
+  const page = needPrivacy(body);
   const account = await newAccount({ ...body, name: first.profile_name || body.name });
   return transaction(async (client) => {
     const invite = await findInvite(client, body.token, 'FOR UPDATE OF i');
     await assertEmailFree(client, account.email);
     const userId = await joinHousehold(client, invite, account);
     await client.query('DELETE FROM invites WHERE token_hash = $1', [hashToken(body.token)]);
+    if (page) await privacy.record(client, userId, page.version);
     return userId;
   });
 }
 
 /** A signed-in account with no household joins through an invite link. */
-async function joinWithInvite(userId, { token, name } = {}) {
+async function joinWithInvite(userId, { token, name, acceptPrivacy } = {}) {
   const first = await findInvite({ query }, token);
+  const page = needPrivacy({ acceptPrivacy });
   const memberName = cleanName(first.profile_name || name);
   if (!memberName) throw new Refused(400, 'Your name is required');
   await transaction(async (client) => {
@@ -296,6 +313,7 @@ async function joinWithInvite(userId, { token, name } = {}) {
     await assertNoHousehold(client, userId);
     await joinHousehold(client, invite, { userId, name: memberName });
     await client.query('DELETE FROM invites WHERE token_hash = $1', [hashToken(token)]);
+    if (page) await privacy.record(client, userId, page.version);
   });
 }
 

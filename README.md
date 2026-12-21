@@ -76,6 +76,38 @@ On a public address, a password sign-up e-mail is not proof of who someone is, s
 only an account that signed in through single sign-on counts as operator there.
 On a private address a password account is enough.
 
+## Rate limits
+
+Requests are counted per client address, in memory: a general limit on the API, and
+tighter ones on sign-in, invite and household links, device pairing and PINs, making
+share links, uploading an import, and opening public share pages. Over the limit the
+answer is `429` with a `Retry-After`. Sign-in also slows down per account.
+
+Behind a reverse proxy, **set `TRUST_PROXY`** (to `1` for one proxy such as Render or
+Caddy). Without it every visitor looks like the proxy, and they would share one count.
+With it set too high, a visitor can fake their address. Counts reset when the server
+restarts, and with several server processes each counts separately.
+
+## Privacy and terms
+
+Copy `privacy.template.md`, fill in the bracketed parts and set `PRIVACY_FILE` to it.
+The page is then served at `/privacy`, and a parent must accept it before creating or
+joining a household, and again whenever the file's text changes. Kids are never asked.
+Without `PRIVACY_FILE` there is no page and no acceptance step. The template covers what is
+stored and where, who can see it, no long-term backups, children, deleting, and that
+rewards are records only. It is a starting point, not legal advice: whoever runs the
+server is responsible for what it says.
+
+## Starter jobs and sample data
+
+A new household's empty board offers a parent **Add starter jobs** (a handful of
+everyday jobs). They are never added on their own, so an empty household can still
+import an export.
+
+For development, `node scripts/seed.js` fills an **empty** database with a sample
+household (two parents, two kids, jobs in each state, a streak). It refuses to run
+in production or on a database that already has households.
+
 ## Export and import
 
 The owner can **download an export** (Household settings): one ZIP with
@@ -167,6 +199,9 @@ npm test
 | `MAX_HOUSEHOLDS` | `0` | Households this server may hold; `0` = no limit. Existing households are never affected |
 | `HOUSEHOLD_CREATION` | `closed` | `closed`: only the first household. `open`: anyone can add one (on a public address only single-sign-on accounts can; password accounts need a private one). `invite`: a new household needs a single-use link from the operator (works for either sign-in method) |
 | `OPERATOR_EMAILS` | none | Comma-separated e-mail addresses that may use the operator page at `/operator` |
+| `TRUST_PROXY` | off | How many reverse proxies sit in front (`1` for one), or `true`, or a list of proxy addresses. Decides which address counts as the client's for rate limits; see below |
+| `RATE_LIMITS` | on | `off` turns the per-address limits off |
+| `PRIVACY_FILE` | none | Path to a Markdown privacy and terms page; see below |
 | `LOCAL_SIGN_IN` | `true` | `false`: only single sign-on (needs the `OIDC_*` settings) |
 | `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` | none | One OpenID Connect provider; all three or none |
 | `OIDC_NAME` | Google or "single sign-on" | Label on the sign-in button |

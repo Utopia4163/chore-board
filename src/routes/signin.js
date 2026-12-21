@@ -12,6 +12,8 @@ const { query } = require('../db');
 const route = require('../route');
 const { startSession, sessionInfo, sessionUser, endSession } = require('../sessions');
 const kidmode = require('../kidmode');
+const privacy = require('../privacy');
+const privacyVersion = () => { const p = privacy.current(); return p ? { version: p.version, title: p.title } : null; };
 const operator = require('../operator');
 const { findMembershipByUser } = require('../db');
 
@@ -41,6 +43,7 @@ router.get('/state', route(async (req, res) => {
     oidc: provider ? { name: provider.name } : null,
     canCreateHousehold: false,
     creation: householdCreation(),
+    privacy: privacyVersion(),
     operator: Boolean(userId && await operator.isOperator(userId)),
   };
   if (userId) {

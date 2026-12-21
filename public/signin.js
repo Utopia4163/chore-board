@@ -40,7 +40,7 @@ async function boot() {
     await refresh();
     if (notice) toast(notice);
   } catch (err) {
-    if (err.status === 401 || err.code === 'suspended') return; // api() already showed the sign-in or suspended screen
+    if (err.status === 401 || err.code === 'suspended' || err.code === 'privacy_required') return; // api() already showed the sign-in or suspended screen
     if (err.status === 403) return showNoHousehold(await api('/api/auth/state'));
     showScreen(`<div class="empty"><span class="big">😵</span>Couldn’t load the board: ${esc(err.message)}</div>`);
   }
@@ -66,7 +66,34 @@ const newPasswordField = () =>
   field('Password (at least 10 characters)', 'password', 'password', 'minlength="10" maxlength="200" autocomplete="new-password"');
 
 /** A signed-out form that posts its fields and reloads on success. */
+/** Creating or joining a household means accepting the privacy page, when there is one. */
+const PRIVACY_PATHS = ['/api/auth/signup', '/api/auth/household', '/api/auth/invite/accept', '/api/auth/invite/join'];
+const privacyCheckbox = () => (privacyInfo ? `<label class="check"><input type="checkbox" name="acceptPrivacy" required>
+  I have read and accept the <a href="/privacy" target="_blank" rel="noopener">${esc(privacyInfo.title)}</a>. I am a parent or guardian.</label>` : '');
+
+/** A parent who has not accepted the current privacy page yet (it is new, or it changed). */
+async function showPrivacyRequired() {
+  const state = await api('/api/auth/state');
+  if (!state.privacy) return restart();
+  showScreen(`<h2>${esc(state.privacy.title)}</h2>
+    <p>Please read and accept the privacy and terms to keep using the app. It has changed or is new.</p>
+    <p><a href="/privacy" target="_blank" rel="noopener">Read it</a></p>
+    <label class="check"><input type="checkbox" id="acceptNow"> I have read and accept it.</label>
+    <p class="error" role="alert"></p>
+    <button type="button" class="btn" id="acceptBtn">Accept</button>
+    <button type="button" class="btn ghost" id="declineBtn">Sign out</button>`);
+  $('#declineBtn').addEventListener('click', signOut);
+  $('#acceptBtn').addEventListener('click', async () => {
+    if (!$('#acceptNow').checked) { $('.error').textContent = 'Tick the box to accept.'; return; }
+    try {
+      await api('/api/me/privacy/accept', { method: 'POST', body: { version: state.privacy.version } });
+      restart();
+    } catch (err) { $('.error').textContent = err.message; }
+  });
+}
+
 function showForm({ title, intro = '', fields, button, path, extra = {}, footer = '', onDone = restart }) {
+  if (PRIVACY_PATHS.includes(path)) fields += privacyCheckbox();
   showScreen(`
     <h2>${title}</h2>${intro}
     <form>${fields}

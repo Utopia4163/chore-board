@@ -9,6 +9,7 @@ services:
       APP_URL: ${APP_URL:-http://localhost:3000}
       HOUSEHOLD_CREATION: ${HOUSEHOLD_CREATION:-closed}
       OPERATOR_EMAILS: ${OPERATOR_EMAILS:-}
+      TRUST_PROXY: ${TRUST_PROXY:-}
       LOCAL_SIGN_IN: ${LOCAL_SIGN_IN:-true}
       MEDIA_DRIVER: ${MEDIA_DRIVER:-local}
       MEDIA_QUOTA_MB: ${MEDIA_QUOTA_MB:-500}
