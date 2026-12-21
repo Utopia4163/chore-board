@@ -37,7 +37,6 @@ test('the app shell, manifest and service worker are served from the root', asyn
   assert.doesNotMatch(sw.text, /BASE/);
 });
 
-test('without a temporary identity the API refuses requests', async () => {
-  delete process.env.TEMP_IDENTITY_EMAIL;
+test('the API refuses requests without a session', async () => {
   assert.strictEqual((await get('/api/me')).status, 401);
 });

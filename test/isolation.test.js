@@ -35,7 +35,7 @@ test.before(async () => {
   const made = await t.db.transaction((client) =>
     t.db.createHousehold(client, { name: 'Second', ownerEmail: 'bob@example.test', ownerName: 'Bob' }));
   bHousehold = made.householdId;
-  aHousehold = (await t.db.findMembership('alice@example.test')).household_id;
+  aHousehold = (await t.membership('alice')).household_id;
   b = await fill('bob');
 });
 test.after(() => t.stop());
@@ -134,9 +134,4 @@ test('a failed request leaves nothing behind', async () => {
     throw new Error('boom');
   }), /boom/);
   assert.strictEqual(ok(await t.as('alice', 'GET', '/api/chores')).chores.length, before);
-});
-
-test('parallel first requests from a new person create one member', async () => {
-  const results = await Promise.all(Array.from({ length: 6 }, () => t.as('cara', 'GET', '/api/me')));
-  assert.deepStrictEqual(new Set(results.map((r) => ok(r).member.id)).size, 1);
 });

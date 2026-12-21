@@ -97,7 +97,11 @@ async function api(path, opts = {}) {
   });
   let data = {};
   try { data = await res.json(); } catch { /* empty body */ }
-  if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
+  if (!res.ok) {
+    // A session that ended while the app was open: back to the sign-in screen.
+    if (res.status === 401 && !path.startsWith('/api/auth/')) showSignIn();
+    throw Object.assign(new Error(data.error || `Request failed (${res.status})`), { status: res.status });
+  }
   return data;
 }
 
@@ -492,6 +496,7 @@ function renderFamily() {
       <div class="roster-actions">
         ${!self && m.moneyCents > 0 ? `<button class="btn small" data-action="payout" data-id="${m.id}">Pay out</button>` : ''}
         <button class="btn ghost small" data-action="roster-history" data-id="${m.id}">History</button>
+        ${mayReset(m) ? `<button class="btn ghost small" data-action="reset-link" data-id="${m.id}">Reset password</button>` : ''}
         ${!self ? `<button class="btn ghost small" data-action="toggle-role" data-id="${m.id}" data-role="${m.role}">
           ${m.role === 'parent' ? 'Make kid' : 'Make parent'}</button>` : ''}
       </div>` : '';
@@ -502,7 +507,8 @@ function renderFamily() {
       <div class="roster-history" id="rh-${m.id}" hidden></div>`;
   }).join('');
 
-  $('#view-family').innerHTML = `${approvals}<div class="section-label">🏠 The family</div>${roster}`;
+  $('#view-family').innerHTML = `${approvals}<div class="section-label">🏠 The family</div>${roster}
+    ${isParent() ? '<button type="button" class="btn ghost wide" data-action="invite">➕ Invite someone</button>' : ''}`;
 }
 
 function renderChrome() {
@@ -1198,6 +1204,7 @@ function profileModal() {
         <div class="emoji-grid">${EMOJIS.map((e) => `<button type="button" data-em="${e}" class="${e === avatar ? 'on' : ''}">${e}</button>`).join('')}</div></div>
       <div class="field"><label>Signed in as</label>
         <input type="text" disabled value="${esc(m.email)} · ${m.role}"></div>
+      <button type="button" class="btn ghost wide" data-action="sign-out">🚪 Sign out</button>
       ${S.me.household.isOwner ? '<button type="button" class="btn ghost wide" data-action="household">⚙️ Household settings</button>' : ''}
       <button type="button" class="btn ghost reload" data-reload>🔄 Refresh app</button>
       <div class="modal-actions">
@@ -1268,6 +1275,9 @@ document.addEventListener('click', (e) => {
 
   switch (el.dataset.action) {
     case 'household': return householdModal();
+    case 'invite':     return inviteModal();
+    case 'reset-link': return createResetLink(S.members.find((m) => m.id === id));
+    case 'sign-out':   return signOut();
     case 'media': {
       const url = mediaUrl(el.dataset.chore, el.dataset.id);
       openModal(el.dataset.kind === 'image'
@@ -1342,7 +1352,7 @@ async function shareChore(chore) {
 
 // Tabs (hash-backed so the active tab survives reload / PWA relaunch)
 function showView(name) {
-  if (!document.querySelector(`#view-${name}`)) name = 'board';
+  if (!document.getElementById(`view-${name}`)) name = 'board'; // the hash may be a link token
   document.querySelectorAll('.dock button').forEach((x) => x.classList.toggle('active', x.dataset.view === name));
   document.querySelectorAll('.view').forEach((v) => v.classList.toggle('active', v.id === `view-${name}`));
 }
@@ -1390,7 +1400,4 @@ if ('serviceWorker' in navigator) {
 
 // ─── Boot ────────────────────────────────────────────────────────────────────
 
-refresh().catch((err) => {
-  document.querySelector('main').innerHTML =
-    `<div class="empty"><span class="big">😵</span>Couldn’t load the board: ${esc(err.message)}</div>`;
-});
+boot();

@@ -9,7 +9,7 @@ require('./config');
 const express = require('express');
 const path = require('path');
 
-const { identify } = require('./auth');
+const { identify, sameSiteWrites } = require('./auth');
 
 const PUBLIC_DIR = path.join(__dirname, '..', 'public');
 
@@ -25,7 +25,11 @@ app.get('/api/health', (_req, res) => res.json({ ok: true, app: 'chore-board' })
 // Public share pages (no sign-in)
 app.use('/share', require('./routes/share'));
 
+app.use('/api', sameSiteWrites);
+app.use('/api/auth', require('./routes/signin'));
+
 app.use('/api', identify);
+app.use('/api', require('./routes/links')); // /api/invites, /api/members/:id/reset-link
 app.use('/api/me', require('./routes/me'));
 app.use('/api/household', require('./routes/household'));
 app.use('/api/members', require('./routes/members'));

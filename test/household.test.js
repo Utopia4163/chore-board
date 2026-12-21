@@ -60,7 +60,7 @@ test('one household changing settings does not touch another', async () => {
   assert.deepStrictEqual(await household('bob'), { currency: '₹', timeZone: 'Asia/Kolkata', isOwner: true });
   ok(await set('bob', { currency: '£' }));
   assert.strictEqual((await household('pat')).currency, 'CHF');
-  const first = (await t.db.findMembership('pat@example.test')).household_id;
+  const first = (await t.membership('pat')).household_id;
   const changed = await t.db.inHousehold(made.householdId, {}, async (_store, client) =>
     (await client.query("UPDATE households SET currency = 'x' WHERE id = $1", [first])).rowCount);
   assert.strictEqual(changed, 0);
