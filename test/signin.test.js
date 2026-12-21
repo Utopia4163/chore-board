@@ -84,7 +84,7 @@ test('invite links add people with their role, once', async () => {
   const { url } = ok(await owner.post('/api/invites', { role: 'kid' }), 201);
   assert.match(url, /^https:\/\/chores\.example\.test\/#invite=/);
   const token = tokenOf(url);
-  assert.deepStrictEqual(ok(await browser().post('/api/auth/invite', { token })), { household: 'The Pats', role: 'kid' });
+  assert.deepStrictEqual(ok(await browser().post('/api/auth/invite', { token })), { household: 'The Pats', role: 'kid', profile: null });
   const taken = await browser().post('/api/auth/invite/accept', { token, name: 'x', email: 'pat@x.test', password: PASSWORD });
   assert.strictEqual(taken.status, 409);
   ok(await kid.post('/api/auth/invite/accept', { token, name: 'Kim', email: 'kim@x.test', password: PASSWORD }), 201);

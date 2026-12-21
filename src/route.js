@@ -12,6 +12,6 @@ module.exports = (fn) => async (req, res, next) => {
   } catch (err) {
     if (!err.refused) return next(err);
     if (err.retryAfter) res.set('Retry-After', String(err.retryAfter));
-    res.status(err.status).json({ error: err.message });
+    res.status(err.status).json({ error: err.message, ...(err.code && { code: err.code }) });
   }
 };

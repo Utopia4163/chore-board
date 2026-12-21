@@ -17,6 +17,7 @@ router.get('/', handle(async (req, res, db, after) => {
     member: req.member,
     balances: await db.balances(req.member.id),
     pending: req.member.role === 'parent' ? await db.pendingCounts() : undefined,
+    session: { kind: req.session.kind, acting: req.session.acting },
     household: {
       currency: household.currency,
       timeZone: household.time_zone,

@@ -148,6 +148,8 @@ async function claimAttempt(key) {
     { retryAfter: seconds });
 }
 
+const clearAttempts = (key) => query('DELETE FROM login_attempts WHERE key = $1', [key]);
+
 async function signIn({ email, password } = {}) {
   needLocal();
   const address = cleanEmail(email);
@@ -155,7 +157,7 @@ async function signIn({ email, password } = {}) {
   await claimAttempt(address);
   const user = (await query('SELECT id, password_hash FROM users WHERE email = $1', [address])).rows[0];
   if (!await verifyPassword(password, user?.password_hash)) throw new Refused(401, 'Wrong email or password');
-  await query('DELETE FROM login_attempts WHERE key = $1', [address]);
+  await clearAttempts(address);
   return user.id;
 }
 
@@ -175,14 +177,31 @@ async function createInvite(householdId, actor, role) {
   return { url: `${APP_URL}/#invite=${token}`, role, expiresAt };
 }
 
+/** An invite for a profile that exists but has no account: the new account is attached to its history. */
+async function createProfileInvite(householdId, actor, memberId) {
+  const target = (await query('SELECT id, role, user_id FROM memberships WHERE household_id = $1 AND id = $2',
+    [householdId, memberId])).rows[0];
+  if (!target) throw new Refused(404, 'No such member');
+  if (target.user_id) throw new Refused(409, 'This person already has an account');
+  if (!mayInvite(actor, target.role)) throw new Refused(403, 'Only the household owner can invite a parent');
+  const token = newToken();
+  const expiresAt = Date.now() + INVITE_MS;
+  await query('DELETE FROM invites WHERE expires_at < $1 OR member_id = $2', [Date.now(), memberId]);
+  await query('INSERT INTO invites (token_hash, household_id, role, created_by, member_id, expires_at) VALUES ($1, $2, $3, $4, $5, $6)',
+    [hashToken(token), householdId, target.role, actor.id, memberId, expiresAt]);
+  return { url: `${APP_URL}/#invite=${token}`, role: target.role, expiresAt };
+}
+
 /** The invite behind a token, if it is still good and its sender could still send it. */
 async function findInvite(client, token, lock = '') {
   const { rows } = await client.query(
-    `SELECT i.household_id, i.role, h.name AS household_name, m.role AS actor_role, m.is_owner
+    `SELECT i.household_id, i.role, i.member_id, h.name AS household_name, pm.name AS profile_name,
+            m.role AS actor_role, m.is_owner
        FROM invites i
        JOIN households h ON h.id = i.household_id
        JOIN memberships m ON m.id = i.created_by
-      WHERE i.token_hash = $1 AND i.expires_at > $2 ${lock}`,
+       LEFT JOIN memberships pm ON pm.id = i.member_id
+      WHERE i.token_hash = $1 AND i.expires_at > $2 AND (i.member_id IS NULL OR pm.user_id IS NULL) ${lock}`,
     [hashToken(token), Date.now()]);
   const invite = rows[0];
   if (!invite || !mayInvite({ role: invite.actor_role, is_owner: invite.is_owner }, invite.role)) {
@@ -193,31 +212,43 @@ async function findInvite(client, token, lock = '') {
 
 async function describeInvite(token) {
   const invite = await findInvite({ query }, token);
-  return { household: invite.household_name, role: invite.role };
+  return { household: invite.household_name, role: invite.role, profile: invite.profile_name };
+}
+
+/** Make the account a member: a new member, or the profile the invite names. Returns the user id. */
+async function joinHousehold(client, invite, { userId = null, name, email, passwordHash }) {
+  if (!invite.member_id) {
+    return (await createAccountMember(client, { householdId: invite.household_id, userId, name, email, passwordHash, role: invite.role })).user_id;
+  }
+  const id = userId || (await client.query('INSERT INTO users (email, password_hash, created_at) VALUES ($1, $2, $3) RETURNING id',
+    [email, passwordHash, Date.now()])).rows[0].id;
+  const attached = await client.query('UPDATE memberships SET user_id = $2 WHERE id = $1 AND user_id IS NULL', [invite.member_id, id]);
+  if (!attached.rowCount) throw new Refused(404, 'This invite link has expired or was already used');
+  return id;
 }
 
 async function acceptInvite(body = {}) {
   needLocal();
-  await findInvite({ query }, body.token); // do not hash passwords for dead links
-  const account = await newAccount(body);
+  const first = await findInvite({ query }, body.token); // do not hash passwords for dead links
+  const account = await newAccount({ ...body, name: first.profile_name || body.name });
   return transaction(async (client) => {
     const invite = await findInvite(client, body.token, 'FOR UPDATE OF i');
     await assertEmailFree(client, account.email);
-    const member = await createAccountMember(client, { householdId: invite.household_id, role: invite.role, ...account });
+    const userId = await joinHousehold(client, invite, account);
     await client.query('DELETE FROM invites WHERE token_hash = $1', [hashToken(body.token)]);
-    return member.user_id;
+    return userId;
   });
 }
 
 /** A signed-in account with no household joins through an invite link. */
 async function joinWithInvite(userId, { token, name } = {}) {
-  const memberName = cleanName(name);
+  const first = await findInvite({ query }, token);
+  const memberName = cleanName(first.profile_name || name);
   if (!memberName) throw new Refused(400, 'Your name is required');
-  await findInvite({ query }, token);
   await transaction(async (client) => {
     const invite = await findInvite(client, token, 'FOR UPDATE OF i');
     await assertNoHousehold(client, userId);
-    await createAccountMember(client, { householdId: invite.household_id, userId, name: memberName, role: invite.role });
+    await joinHousehold(client, invite, { userId, name: memberName });
     await client.query('DELETE FROM invites WHERE token_hash = $1', [hashToken(token)]);
   });
 }
@@ -315,7 +346,7 @@ async function resetPassword({ token, password } = {}) {
 }
 
 module.exports = {
-  Refused, canCreateHousehold, methodOf, signUp, signIn, createHouseholdFor, addPassword,
-  createInvite, describeInvite, acceptInvite, joinWithInvite,
+  Refused, claimAttempt, clearAttempts, canCreateHousehold, methodOf, signUp, signIn, createHouseholdFor, addPassword,
+  createInvite, createProfileInvite, describeInvite, acceptInvite, joinWithInvite,
   createReset, createOwnerReset, describeReset, resetPassword,
 };

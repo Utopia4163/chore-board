@@ -100,7 +100,7 @@ async function api(path, opts = {}) {
   if (!res.ok) {
     // A session that ended while the app was open: back to the sign-in screen.
     if (res.status === 401 && !path.startsWith('/api/auth/')) showSignIn();
-    throw Object.assign(new Error(data.error || `Request failed (${res.status})`), { status: res.status });
+    throw Object.assign(new Error(data.error || `Request failed (${res.status})`), { status: res.status, code: data.code });
   }
   return data;
 }
@@ -132,6 +132,7 @@ async function refresh() {
   S.members = members.members;
   S.ledger = ledger.entries;
   S.redemptions = redemptions.redemptions;
+  S.devices = me.member.role === 'parent' ? (await api('/api/devices')).devices : [];
   renderAll();
 }
 
@@ -496,6 +497,7 @@ function renderFamily() {
       <div class="roster-actions">
         ${!self && m.moneyCents > 0 ? `<button class="btn small" data-action="payout" data-id="${m.id}">Pay out</button>` : ''}
         <button class="btn ghost small" data-action="roster-history" data-id="${m.id}">History</button>
+        ${m.role === 'kid' ? `<button class="btn ghost small" data-action="access" data-id="${m.id}">Access</button>` : ''}
         ${mayReset(m) ? `<button class="btn ghost small" data-action="reset-link" data-id="${m.id}">Reset password</button>` : ''}
         ${!self ? `<button class="btn ghost small" data-action="toggle-role" data-id="${m.id}" data-role="${m.role}">
           ${m.role === 'parent' ? 'Make kid' : 'Make parent'}</button>` : ''}
@@ -508,7 +510,9 @@ function renderFamily() {
   }).join('');
 
   $('#view-family').innerHTML = `${approvals}<div class="section-label">🏠 The family</div>${roster}
-    ${isParent() ? '<button type="button" class="btn ghost wide" data-action="invite">➕ Invite someone</button>' : ''}`;
+    ${isParent() ? renderDevices() + `
+      <button type="button" class="btn ghost wide" data-action="add-kid">➕ Add a kid</button>
+      <button type="button" class="btn ghost wide" data-action="invite">✉️ Invite someone</button>` : ''}`;
 }
 
 function renderChrome() {
@@ -530,6 +534,7 @@ function setBadge(sel, n) {
 
 function renderAll() {
   renderChrome();
+  renderKidBanner();
   renderBoard();
   renderDone();
   renderMine();
@@ -1203,9 +1208,13 @@ function profileModal() {
       <div class="field"><label>Avatar</label>
         <div class="emoji-grid">${EMOJIS.map((e) => `<button type="button" data-em="${e}" class="${e === avatar ? 'on' : ''}">${e}</button>`).join('')}</div></div>
       <div class="field"><label>Signed in as</label>
-        <input type="text" disabled value="${esc(m.email)} · ${m.role}"></div>
-      <button type="button" class="btn ghost wide" data-action="methods">🔑 Sign-in methods</button>
-      <button type="button" class="btn ghost wide" data-action="sign-out">🚪 Sign out</button>
+        <input type="text" disabled value="${esc(m.email || (isDevice() ? 'Paired device' : 'No sign-in'))} · ${m.role}"></div>
+      ${isParent() && ownSignIn() ? `
+        <button type="button" class="btn ghost wide" data-action="kid-mode">🧒 Kid mode</button>
+        <button type="button" class="btn ghost wide" data-action="parent-pin">🔒 ${m.has_pin ? 'Change' : 'Set'} parent PIN</button>` : ''}
+      ${ownSignIn() ? `
+        <button type="button" class="btn ghost wide" data-action="methods">🔑 Sign-in methods</button>
+        <button type="button" class="btn ghost wide" data-action="sign-out">🚪 Sign out</button>` : ''}
       ${S.me.household.isOwner ? '<button type="button" class="btn ghost wide" data-action="household">⚙️ Household settings</button>' : ''}
       <button type="button" class="btn ghost reload" data-reload>🔄 Refresh app</button>
       <div class="modal-actions">
@@ -1279,6 +1288,16 @@ document.addEventListener('click', (e) => {
     case 'invite':     return inviteModal();
     case 'reset-link': return createResetLink(S.members.find((m) => m.id === id));
     case 'sign-out':   return signOut();
+    case 'kid-mode':   return kidModeModal();
+    case 'kid-back':   return leaveKidMode();
+    case 'parent-pin': return setPinModal({ mine: true });
+    case 'access':     return accessModal(S.members.find((m) => m.id === id));
+    case 'add-kid':    return addKidModal();
+    case 'device-rm':
+      if (confirm('Remove this device? It is signed out straight away.')) {
+        act(api(`/api/devices/${encodeURIComponent(el.dataset.device)}`, { method: 'DELETE' }), 'Device removed');
+      }
+      return;
     case 'methods':    return methodsModal();
     case 'media': {
       const url = mediaUrl(el.dataset.chore, el.dataset.id);
