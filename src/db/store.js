@@ -66,7 +66,7 @@ function createStore(client, hid) {
       && (await n('redemptions')) === 0 && (await n('habits')) === 0 && (await n('chore_media')) === 0;
   }
 
-  const getHousehold = () => one('SELECT name, currency, time_zone, share_links, created_at, last_export_at, export_snooze_until FROM households WHERE id = $1', [hid]);
+  const getHousehold = () => one('SELECT name, currency, time_zone, share_links, suspended_at, created_at, last_export_at, export_snooze_until FROM households WHERE id = $1', [hid]);
 
   async function updateHousehold(fields) {
     const keys = Object.keys(fields);

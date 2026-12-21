@@ -11,11 +11,16 @@ const PORT = Number(process.env.PORT) || 3000;
 // The address people type to reach the app. Used to build absolute links.
 const APP_URL = (process.env.APP_URL || `http://localhost:${PORT}`).trim().replace(/\/+$/, '');
 
-// Who may make a new household after the first: 'closed' (nobody) or 'open'.
+// Who may make a new household after the first: 'closed' (nobody), 'open' (anyone)
+// or 'invite' (only with a single-use link from the operator).
 const householdCreation = () => {
   const value = (process.env.HOUSEHOLD_CREATION || 'closed').trim().toLowerCase();
-  return value === 'open' ? 'open' : 'closed';
+  return ['open', 'invite'].includes(value) ? value : 'closed';
 };
+
+/** E-mail addresses that run this server (the operator page), lower-cased. */
+const operatorEmails = () => (process.env.OPERATOR_EMAILS || '')
+  .split(/[\s,;]+/).map((e) => e.trim().toLowerCase()).filter(Boolean);
 
 /** Whether a host name can only be reached from a home or private network. */
 function isPrivateHost(host) {
@@ -86,4 +91,4 @@ function mediaProblem() {
   return null;
 }
 
-module.exports = { mediaSettings, mediaProblem, PORT, APP_URL, PRIVATE_ADDRESS, isPrivateHost, householdCreation, localSignIn, oidcSettings, signInProblem };
+module.exports = { operatorEmails, mediaSettings, mediaProblem, PORT, APP_URL, PRIVATE_ADDRESS, isPrivateHost, householdCreation, localSignIn, oidcSettings, signInProblem };

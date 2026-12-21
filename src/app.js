@@ -27,6 +27,7 @@ app.use('/share', require('./routes/share'));
 
 app.use('/api', sameSiteWrites);
 app.use('/api/auth', require('./routes/signin'));
+app.use('/api/operator', require('./routes/operator'));
 
 app.use('/api', identify);
 app.use('/api', require('./routes/links')); // /api/invites, /api/members/:id/reset-link
@@ -44,6 +45,10 @@ function sendShell(_req, res) {
 }
 
 app.get(['/', '/index.html'], sendShell);
+app.get('/operator', (_req, res) => {
+  res.set('Cache-Control', 'no-store');
+  res.sendFile(path.join(PUBLIC_DIR, 'operator.html'), { cacheControl: false });
+});
 
 app.get('/sw.js', (_req, res) => {
   res.set('Cache-Control', 'no-store'); // browsers re-check the worker themselves

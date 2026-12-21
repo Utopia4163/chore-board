@@ -56,6 +56,26 @@ a kid's permissions and cannot sign out or reach account settings. Only the
 parent's PIN (set the first time) ends kid mode; wrong guesses cost a growing
 delay on that device.
 
+## Operator
+
+Whoever runs the server lists their e-mail in `OPERATOR_EMAILS` and signs in. The
+**operator page** (`/operator`, also linked from the profile dialog) needs no
+household. It can:
+
+- **Make household links** (with `HOUSEHOLD_CREATION=invite`): each lets one
+  person create one household, works once and expires after 7 days. Links can be
+  cancelled; only a hash of each is stored. The first household on a new server
+  needs no link. `MAX_HOUSEHOLDS` still applies.
+- **List households**: name, owner e-mail, members, storage used, when created,
+  last activity. Never their contents.
+- **Suspend** a household (everyone in it is signed out and locked out, its share
+  links stop; the owner can still download an export) and lift it again.
+- **Delete** a household and everything in it, by typing its name.
+
+On a public address, a password sign-up e-mail is not proof of who someone is, so
+only an account that signed in through single sign-on counts as operator there.
+On a private address a password account is enough.
+
 ## Export and import
 
 The owner can **download an export** (Household settings): one ZIP with
@@ -145,7 +165,8 @@ npm test
 | `S3_PATH_STYLE` | `true` | `false` for stores that need bucket-name addresses |
 | `MEDIA_QUOTA_MB` | `500` | Photos and videos one household may keep; `0` = no limit. Per-file limits stay: 4 per job and role, photos 10 MB, videos 60 MB |
 | `MAX_HOUSEHOLDS` | `0` | Households this server may hold; `0` = no limit. Existing households are never affected |
-| `HOUSEHOLD_CREATION` | `closed` | `closed`: only the first household. `open`: anyone can add one. On a public address only single-sign-on accounts can; password accounts need a private one |
+| `HOUSEHOLD_CREATION` | `closed` | `closed`: only the first household. `open`: anyone can add one (on a public address only single-sign-on accounts can; password accounts need a private one). `invite`: a new household needs a single-use link from the operator (works for either sign-in method) |
+| `OPERATOR_EMAILS` | none | Comma-separated e-mail addresses that may use the operator page at `/operator` |
 | `LOCAL_SIGN_IN` | `true` | `false`: only single sign-on (needs the `OIDC_*` settings) |
 | `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` | none | One OpenID Connect provider; all three or none |
 | `OIDC_NAME` | Google or "single sign-on" | Label on the sign-in button |

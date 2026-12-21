@@ -23,6 +23,16 @@ async function identify(req, res, next) {
       ? (await query('SELECT id, household_id FROM memberships WHERE id = $1 AND removed_at IS NULL', [session.memberId])).rows[0]
       : await findMembershipByUser(session.userId);
     if (!own) return res.status(403).json({ error: 'You are not in a household. Ask for an invite link.' });
+    const household = (await query('SELECT suspended_at FROM households WHERE id = $1', [own.household_id])).rows[0];
+    if (household?.suspended_at) {
+      // Locked out. The owner may still take their data with them.
+      const owner = (await query('SELECT is_owner FROM memberships WHERE id = $1', [own.id])).rows[0]?.is_owner && !session.actingId;
+      if (!(owner && req.method === 'GET' && req.path === '/household/export')) {
+        return res.status(403).json({
+          error: 'This household has been suspended.', code: 'suspended', canExport: Boolean(owner),
+        });
+      }
+    }
     let memberId = own.id;
     if (session.actingId) {
       const kid = (await query("SELECT id FROM memberships WHERE id = $1 AND household_id = $2 AND role = 'kid' AND removed_at IS NULL",

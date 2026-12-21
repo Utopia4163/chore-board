@@ -7,6 +7,7 @@
 const express = require('express');
 const { handle } = require('../handle');
 const portability = require('../portability');
+const operator = require('../operator');
 
 const EMOJI_RE = /^\p{Extended_Pictographic}/u;
 
@@ -17,6 +18,7 @@ router.get('/', handle(async (req, res, db, after) => {
   const isOwner = await db.isOwner(req.member.id);
   res.json({
     member: req.member,
+    operator: !req.session.acting && await operator.isOperator(req.session.userId),
     balances: await db.balances(req.member.id),
     pending: req.member.role === 'parent' ? await db.pendingCounts() : undefined,
     session: { kind: req.session.kind, acting: req.session.acting },

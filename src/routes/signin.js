@@ -7,11 +7,12 @@
 const express = require('express');
 const accounts = require('../accounts');
 const oidc = require('../oidc');
-const { localSignIn, oidcSettings } = require('../config');
+const { localSignIn, oidcSettings, householdCreation } = require('../config');
 const { query } = require('../db');
 const route = require('../route');
 const { startSession, sessionInfo, sessionUser, endSession } = require('../sessions');
 const kidmode = require('../kidmode');
+const operator = require('../operator');
 const { findMembershipByUser } = require('../db');
 
 const router = express.Router();
@@ -39,6 +40,8 @@ router.get('/state', route(async (req, res) => {
     local: localSignIn(),
     oidc: provider ? { name: provider.name } : null,
     canCreateHousehold: false,
+    creation: householdCreation(),
+    operator: Boolean(userId && await operator.isOperator(userId)),
   };
   if (userId) {
     const method = await accounts.methodOf(userId);
@@ -51,6 +54,11 @@ router.get('/state', route(async (req, res) => {
     state.canCreateHousehold = state.local && await accounts.canCreateHousehold('local');
   }
   res.json(state);
+}));
+
+// Does this household link still work? (The page it opens asks before showing a form.)
+router.post('/household-link', route(async (req, res) => {
+  res.json(await accounts.describeLink(req.body?.token));
 }));
 
 router.post('/signup', signsIn(accounts.signUp, 201));

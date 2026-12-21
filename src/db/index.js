@@ -128,10 +128,10 @@ async function createAccountMember(client, { householdId, userId = null, email, 
 }
 
 async function householdForShareToken(token) {
-  // Only while the household has share links on: turning them off makes every link a 404.
+  // Only while the household has share links on and is not suspended: otherwise every link is a 404.
   const { rows } = await query(
     `SELECT c.household_id FROM chores c JOIN households h ON h.id = c.household_id
-      WHERE c.share_token = $1 AND h.share_links`, [token]);
+      WHERE c.share_token = $1 AND h.share_links AND h.suspended_at IS NULL`, [token]);
   return rows[0]?.household_id;
 }
 
