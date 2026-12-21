@@ -25,7 +25,7 @@ test.before(async () => {
 test.after(() => t.stop());
 
 test('a new household uses $ and has no time zone chosen', async () => {
-  assert.deepStrictEqual(await household('pat'), { name: 'My household', currency: '$', timeZone: null, isOwner: true });
+  assert.deepStrictEqual(await household('pat'), { name: 'My household', currency: '$', timeZone: null, shareLinks: false, isOwner: true });
   assert.strictEqual((await household('kim')).isOwner, false);
 });
 
@@ -47,9 +47,10 @@ test('settings are validated', async () => {
 });
 
 test('the currency symbol reaches the app and the share page', async () => {
-  assert.deepStrictEqual(ok(await set('pat', { currency: ' CHF ' })).household, { currency: 'CHF', timeZone: null });
+  assert.deepStrictEqual(ok(await set('pat', { currency: ' CHF ' })).household, { currency: 'CHF', timeZone: null, shareLinks: false });
   assert.strictEqual((await household('kim')).currency, 'CHF');
   const { chore } = ok(await t.as('pat', 'POST', '/api/chores', { title: 'Mow', rewardType: 'money', rewardAmount: 250 }), 201);
+  ok(await set('pat', { shareLinks: true }));
   const { token } = ok(await t.as('pat', 'POST', `/api/chores/${chore.id}/share`));
   assert.match((await t.as(null, 'GET', `/share/${token}`)).text, /CHF2\.50/);
 });
@@ -57,7 +58,7 @@ test('the currency symbol reaches the app and the share page', async () => {
 test('one household changing settings does not touch another', async () => {
   const made = await t.db.transaction((client) => t.db.createHousehold(client,
     { name: 'Other', ownerEmail: 'bob@example.test', ownerName: 'Bob', currency: '₹', timeZone: 'Asia/Kolkata' }));
-  assert.deepStrictEqual(await household('bob'), { name: 'Other', currency: '₹', timeZone: 'Asia/Kolkata', isOwner: true });
+  assert.deepStrictEqual(await household('bob'), { name: 'Other', currency: '₹', timeZone: 'Asia/Kolkata', shareLinks: false, isOwner: true });
   ok(await set('bob', { currency: '£' }));
   assert.strictEqual((await household('pat')).currency, 'CHF');
   const first = (await t.membership('pat')).household_id;

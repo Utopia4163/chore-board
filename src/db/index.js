@@ -128,7 +128,10 @@ async function createAccountMember(client, { householdId, userId = null, email, 
 }
 
 async function householdForShareToken(token) {
-  const { rows } = await query('SELECT household_id FROM chores WHERE share_token = $1', [token]);
+  // Only while the household has share links on: turning them off makes every link a 404.
+  const { rows } = await query(
+    `SELECT c.household_id FROM chores c JOIN households h ON h.id = c.household_id
+      WHERE c.share_token = $1 AND h.share_links`, [token]);
   return rows[0]?.household_id;
 }
 

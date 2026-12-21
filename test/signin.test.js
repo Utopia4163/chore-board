@@ -56,7 +56,7 @@ test('the first visitor creates the household and owns it', async () => {
   ok(res, 201);
   assert.match(res.setCookie, /^__Host-cb_session=[\w-]{43};.*HttpOnly.*Secure.*SameSite=Lax/);
   const data = ok(await owner.get('/api/me'));
-  assert.deepStrictEqual(data.household, { name: 'The Pats', currency: '€', timeZone: 'Europe/Paris', isOwner: true });
+  assert.deepStrictEqual(data.household, { name: 'The Pats', currency: '€', timeZone: 'Europe/Paris', shareLinks: false, isOwner: true });
   assert.strictEqual(data.member.role, 'parent');
   assert.strictEqual(data.member.email, 'pat@x.test');
 

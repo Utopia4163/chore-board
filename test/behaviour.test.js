@@ -215,6 +215,7 @@ test('streaks: check in, complete, forgive, deny and void', async (ctx) => {
 });
 
 test('share page shows the job but never proof or names', async () => {
+  ok(await t.as('pat', 'PATCH', '/api/household', { shareLinks: true }));
   const c = await post({ title: 'Wash car', assignTo: kim.id });
   const posted = ok(await upload('pat', c.id, 'media'), 201).media;
   const proof = ok(await upload('kim', c.id, 'proof'), 201).media;
@@ -226,4 +227,31 @@ test('share page shows the job but never proof or names', async () => {
   assert.strictEqual((await t.as(null, 'GET', `/share/media/${token}/${posted.id}`)).status, 200);
   assert.strictEqual((await t.as(null, 'GET', `/share/media/${token}/${proof.id}`)).status, 404);
   assert.strictEqual((await t.as(null, 'GET', '/share/aaaaaaaaaaaaaaaa')).status, 404);
+});
+
+test('share links are off by default and the owner switches them', async () => {
+  ok(await t.as('pat', 'PATCH', '/api/household', { shareLinks: false }));
+  const c = await post({ title: 'Mow lawn' });
+  const refusedShare = await act('pat', c.id, 'share');
+  assert.strictEqual(refusedShare.status, 403);
+  assert.strictEqual(refusedShare.json.code, 'sharing_off');
+
+  assert.strictEqual((await t.as('kim', 'PATCH', '/api/household', { shareLinks: true })).status, 403);   // not the owner
+  assert.strictEqual((await t.as('pat', 'PATCH', '/api/household', { shareLinks: 'yes' })).status, 400);
+  assert.strictEqual(ok(await t.as('pat', 'PATCH', '/api/household', { shareLinks: true })).household.shareLinks, true);
+  assert.strictEqual(ok(await t.as('kim', 'GET', '/api/me')).household.shareLinks, true);
+  const { token } = ok(await act('pat', c.id, 'share'));
+  const photo = ok(await upload('pat', c.id, 'media'), 201).media;
+  assert.strictEqual((await t.as(null, 'GET', `/share/${token}`)).status, 200);
+
+  // Off: every existing link and its photos stop at once, without deleting anything.
+  ok(await t.as('pat', 'PATCH', '/api/household', { shareLinks: false }));
+  assert.strictEqual((await t.as(null, 'GET', `/share/${token}`)).status, 404);
+  assert.strictEqual((await t.as(null, 'GET', `/share/media/${token}/${photo.id}`)).status, 404);
+  assert.strictEqual((await t.as(null, 'GET', `/share/${token}`)).headers.get('x-robots-tag'), 'noindex');
+
+  // On again: the same link works again.
+  ok(await t.as('pat', 'PATCH', '/api/household', { shareLinks: true }));
+  assert.strictEqual((await t.as(null, 'GET', `/share/${token}`)).status, 200);
+  assert.strictEqual(ok(await act('pat', c.id, 'share')).token, token);
 });

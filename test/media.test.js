@@ -56,6 +56,7 @@ test('another household cannot read it, even knowing the ids', async () => {
 test('a shared job serves its photo by token, never proof', async () => {
   const c = await job('pat', { proofRequired: true });
   const post = ok(await upload('pat', `/api/chores/${c.id}/media`), 201).media;
+  ok(await t.as('pat', 'PATCH', '/api/household', { shareLinks: true }));
   const { token } = ok(await t.as('pat', 'POST', `/api/chores/${c.id}/share`));
   const res = await t.as(null, 'GET', `/share/media/${token}/${post.id}`, undefined, { range: 'bytes=0-3' });
   assert.strictEqual(res.status, 206);

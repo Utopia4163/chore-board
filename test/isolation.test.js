@@ -121,6 +121,7 @@ test('with no household set, the application role sees nothing', async () => {
 });
 
 test('a share link reads only its own household', async () => {
+  ok(await t.as('alice', 'PATCH', '/api/household', { shareLinks: true }));
   const { token } = ok(await t.as('alice', 'POST', `/api/chores/${a.open.id}/share`));
   const page = await t.as(null, 'GET', `/share/${token}`);
   assert.match(page.text, /alice open/);

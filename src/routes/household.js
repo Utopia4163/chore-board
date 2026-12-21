@@ -27,8 +27,12 @@ router.patch('/', handle(async (req, res, db) => {
     fields.time_zone = cleanTimeZone(body.timeZone);
     if (!fields.time_zone) return res.status(400).json({ error: 'Unknown time zone' });
   }
+  if (body.shareLinks !== undefined) {
+    if (typeof body.shareLinks !== 'boolean') return res.status(400).json({ error: 'shareLinks must be true or false' });
+    fields.share_links = body.shareLinks;
+  }
   const household = Object.keys(fields).length ? await db.updateHousehold(fields) : await db.getHousehold();
-  res.json({ household: { currency: household.currency, timeZone: household.time_zone } });
+  res.json({ household: { currency: household.currency, timeZone: household.time_zone, shareLinks: household.share_links } });
 }));
 
 const ownerOnly = (req, res) => {

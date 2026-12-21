@@ -22,6 +22,7 @@ router.get('/', handle(async (req, res, db, after) => {
       name: household.name,
       currency: household.currency,
       timeZone: household.time_zone,
+      shareLinks: household.share_links,
       isOwner: await db.isOwner(req.member.id),
     },
   });
