@@ -781,3 +781,11 @@ body.signed-out .avatar-chip, body.signed-out .dock, body.signed-out .fab { disp
 .qr { width: 220px; max-width: 100%; margin: 0 auto 12px; background: #fff; border-radius: 12px; padding: 6px; }
 .qr svg { display: block; width: 100%; height: auto; }
 .hint { color: var(--ink-soft); font-size: .82rem; margin: -2px 0 12px; }
+
+/* Export reminder on the board */
+.backup-notice {
+  display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 0 0 12px; padding: 10px 12px;
+  border-radius: 12px; background: var(--card, #fff); border: 2px dashed var(--coral); font-weight: 700; font-size: .88rem;
+}
+.backup-notice span { flex: 1 1 200px; }
+a.btn { text-decoration: none; display: inline-block; text-align: center; }

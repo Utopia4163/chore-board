@@ -56,6 +56,25 @@ a kid's permissions and cannot sign out or reach account settings. Only the
 parent's PIN (set the first time) ends kid mode; wrong guesses cost a growing
 delay on that device.
 
+## Export and import
+
+The owner can **download an export** (Household settings): one ZIP with
+`export.json` and the photos and videos. It holds no passwords, sessions, PINs,
+sign-in identities, e-mail addresses or share links. The app reminds owners
+about once a month (Later hides it for a week). There is no automatic sync: keep
+the file wherever you keep backups.
+
+An export can be **imported into a new household with nothing in it** (Household
+settings, owner only): you choose which parent profile is you, and that
+person's history becomes yours. Everyone else comes in as a profile with no
+sign-in. Invite each person from the Family tab and pair each kid's device. The
+file is treated as untrusted: names, sizes, file types and every reference are
+checked, and nothing is stored if any part is refused. It must fit the upload
+size (the household's photo space plus 21 MB) and `MEDIA_QUOTA_MB`.
+
+For a whole-server backup instead, copy the database (`pg_dump`) and the media
+folder or bucket.
+
 ## Leaving and deleting
 
 - **Remove a member** (Family tab): parents remove kids, the owner removes
