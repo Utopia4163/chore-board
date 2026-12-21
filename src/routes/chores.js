@@ -218,6 +218,9 @@ router.delete('/:id', requireParent, handle(async (req, res, db, after) => {
 router.post('/:id/share', handle(async (req, res, db, after) => {
   const chore = await loadChore(req, res, db);
   if (!chore) return;
+  if (!(await db.getHousehold()).share_links) {
+    return res.status(403).json({ error: 'Share links are off for this household. The owner can turn them on in Household settings.', code: 'sharing_off' });
+  }
   res.json({ token: await db.ensureShareToken(chore.id) });
 }));
 

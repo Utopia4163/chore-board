@@ -251,7 +251,7 @@ function ticketHtml(c) {
   if (c.status === 'open') {
     if (!expired) a.push(btn('claim', 'I’ll do it!', c.id, ''));
     else if (isParent()) a.push(btn('extend', '⏰ Give more time', c.id, ''));
-    a.push(btn('share', '📤 Share', c.id, 'ghost small'));
+    if (S.me.household.shareLinks) a.push(btn('share', '📤 Share', c.id, 'ghost small'));
     if (isParent()) { a.push(btn('edit', 'Edit', c.id, 'ghost small')); a.push(btn('delete', 'Delete', c.id, 'ghost small')); }
   } else if (c.status === 'claimed') {
     if (mine && !expired) {
@@ -1250,6 +1250,9 @@ function householdModal() {
         <input type="text" name="currency" required maxlength="5" value="${esc(h.currency)}"></div>
       <div class="field"><label>Time zone</label>
         <select name="timeZone">${zones.map((z) => `<option${z === zone ? ' selected' : ''}>${esc(z)}</option>`).join('')}</select></div>
+      <label class="check-row"><input type="checkbox" name="shareLinks"${h.shareLinks ? ' checked' : ''}>
+        <span>Allow public share links for open jobs
+          <span class="hint">Anyone with a link sees that job’s title, description, reward and first photo, without signing in. Proof photos are never shown. Turning this off stops every link; turning it on again revives them.</span></span></label>
       <button type="button" class="btn ghost wide" data-action="transfer">🔑 Transfer ownership</button>
       <button type="button" class="btn danger wide" data-action="delete-household">🗑 Delete household</button>
       <div class="modal-actions">
@@ -1257,7 +1260,7 @@ function householdModal() {
         <button type="submit" class="btn">Save</button>
       </div>
     </form>`, (form) => {
-    const body = { currency: form.currency.value, timeZone: form.timeZone.value };
+    const body = { currency: form.currency.value, timeZone: form.timeZone.value, shareLinks: form.shareLinks.checked };
     closeModal();
     act(api('/api/household', { method: 'PATCH', body }), 'Household settings saved');
   });

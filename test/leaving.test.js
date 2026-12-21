@@ -211,6 +211,7 @@ test('deleting a household removes everything, files included, and nobody elseâ€
   const png = Buffer.from('89504e470d0a1a0a', 'hex');
   const cookie = (await second.post('/api/auth/login', { email: 'lee@x.test', password: PASSWORD })).headers.getSetCookie()[0].split(';')[0];
   ok(await t.as(null, 'POST', `/api/chores/${job.id}/media`, png, { cookie, 'content-type': 'image/png', 'x-filename': 'a.png' }), 201);
+  ok(await second.patch('/api/household', { shareLinks: true }));
   const { token } = ok(await second.post(`/api/chores/${job.id}/share`));
   assert.ok(t.mediaFiles().length > 0);
 

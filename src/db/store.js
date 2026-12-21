@@ -59,7 +59,7 @@ function createStore(client, hid) {
 
   // ─── Household ─────────────────────────────────────────────────────────────
 
-  const getHousehold = () => one('SELECT name, currency, time_zone FROM households WHERE id = $1', [hid]);
+  const getHousehold = () => one('SELECT name, currency, time_zone, share_links FROM households WHERE id = $1', [hid]);
 
   async function updateHousehold(fields) {
     const keys = Object.keys(fields);

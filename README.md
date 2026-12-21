@@ -132,7 +132,13 @@ npm test
 | `OIDC_NAME` | Google or "single sign-on" | Label on the sign-in button |
 
 The household owner sets the currency symbol and time zone in the app, under
-their profile. The time zone decides when a day ends for habit streaks.
+their profile.
+
+**Share links** are off for every household until its owner turns them on in
+Household settings. When on, anyone in the household can share an open job as a
+public link that shows its title, description, reward and first photo (a preview
+card in chats). Links are unguessable, proof photos are never shown, and turning
+the setting off stops every link at once; turning it on again revives them. The time zone decides when a day ends for habit streaks.
 
 ## License
 
