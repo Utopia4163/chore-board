@@ -32,11 +32,11 @@ code=$(curl -ks -o /dev/null -w '%{http_code}' -H 'Content-Type: application/jso
 dc exec -T db pg_dump -U choreboard -Fc choreboard > "$work/db.dump"
 dc exec -T app tar -C /data -cf - . > "$work/media.tar"
 dc down -v
-dc up -d db
-for _ in $(seq 30); do dc exec -T db pg_isready -U choreboard >/dev/null 2>&1 && break; sleep 2; done
+dc up -d db app
+wait_health
 dc exec -T db pg_restore -U choreboard -d choreboard --clean --if-exists --no-owner < "$work/db.dump"
-dc run --rm -T --entrypoint tar app -C /data -xf - < "$work/media.tar"
-dc up -d
+dc exec -T app tar -C /data -xf - < "$work/media.tar"
+dc restart app
 wait_health
 [ "$(signin)" = 200 ] || { dc logs app; echo "sign-in after restore failed"; exit 1; }
 echo "backup and restore: ok"
