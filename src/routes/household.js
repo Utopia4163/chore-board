@@ -10,6 +10,7 @@ const { cleanCurrency, cleanTimeZone } = require('../household');
 const route = require('../route');
 const accounts = require('../accounts');
 const { inHousehold } = require('../db');
+const portability = require('../portability');
 
 const router = express.Router();
 
@@ -60,6 +61,41 @@ router.post('/transfer', route(async (req, res) => {
 router.delete('/', route(async (req, res) => {
   if (!ownerOnly(req, res)) return;
   await accounts.deleteHousehold(req.householdId, req.session.userId, req.body || {});
+  res.json({ ok: true });
+}));
+
+// Download everything as one archive (no passwords, sessions, PINs, sign-ins, e-mail addresses or share tokens).
+router.get('/export', route(async (req, res) => {
+  if (!ownerOnly(req, res)) return;
+  const data = await portability.readExport(req.householdId);
+  const day = new Date(data.exportedAt).toISOString().slice(0, 10);
+  res.set({ 'Content-Type': 'application/zip', 'Content-Disposition': `attachment; filename="chore-board-export-${day}.zip"` });
+  portability.writeArchive(res, req.householdId, data);
+}));
+
+// Put an uploaded archive aside (step 1), look at it (step 2), then import it (step 3).
+router.post('/import/upload', route(async (req, res) => {
+  if (!ownerOnly(req, res)) return;
+  await portability.requireEmpty(req.householdId);
+  const id = await portability.receiveArchive(req.householdId, req);
+  res.status(201).json({ id });
+}));
+
+router.post('/import/preview', route(async (req, res) => {
+  if (!ownerOnly(req, res)) return;
+  res.json(await portability.preview(req.householdId, req.body?.id));
+}));
+
+router.post('/import', route(async (req, res) => {
+  if (!ownerOnly(req, res)) return;
+  await portability.importArchive(req.householdId, req.member.id, req.body?.id, Number(req.body?.parent));
+  res.json({ ok: true });
+}));
+
+// "Remind me later": hide the reminder for a week.
+router.post('/export-reminder/snooze', route(async (req, res) => {
+  if (!ownerOnly(req, res)) return;
+  await inHousehold(req.householdId, { lock: true }, (db) => db.updateHousehold({ export_snooze_until: Date.now() + 7 * 24 * 60 * 60 * 1000 }));
   res.json({ ok: true });
 }));
 

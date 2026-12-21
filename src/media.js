@@ -25,6 +25,9 @@ function driver() {
   return current;
 }
 
+/** { size, stream(start, end) } for a stored file, or null. */
+const openMedia = (householdId, filename) => driver().open(keyOf(householdId, filename));
+
 const keyOf = (householdId, filename) => `${householdId}/${filename}`;
 
 const putMedia = (householdId, filename, body, mime) => driver().put(keyOf(householdId, filename), body, mime);
@@ -82,4 +85,4 @@ async function sendMedia(req, res, householdId, filename, { mime, cache }) {
   }
 }
 
-module.exports = { MEDIA_DIR, putMedia, copyMedia, unlinkMedia, dropHouseholdMedia, sendMedia, keyOf };
+module.exports = { MEDIA_DIR, openMedia, putMedia, copyMedia, unlinkMedia, dropHouseholdMedia, sendMedia, keyOf };

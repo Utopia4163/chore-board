@@ -59,7 +59,14 @@ function createStore(client, hid) {
 
   // ─── Household ─────────────────────────────────────────────────────────────
 
-  const getHousehold = () => one('SELECT name, currency, time_zone, share_links FROM households WHERE id = $1', [hid]);
+  /** A household nothing has happened in: only its owner, no jobs, money, requests, streaks or files. */
+  async function isEmpty() {
+    const n = async (table) => Number((await one(`SELECT COUNT(*) AS n FROM ${table} WHERE household_id = $1`, [hid])).n);
+    return (await n('memberships')) === 1 && (await n('chores')) === 0 && (await n('ledger')) === 0
+      && (await n('redemptions')) === 0 && (await n('habits')) === 0 && (await n('chore_media')) === 0;
+  }
+
+  const getHousehold = () => one('SELECT name, currency, time_zone, share_links, created_at, last_export_at, export_snooze_until FROM households WHERE id = $1', [hid]);
 
   async function updateHousehold(fields) {
     const keys = Object.keys(fields);
@@ -375,7 +382,7 @@ function createStore(client, hid) {
 
   return {
     getHousehold, updateHousehold,
-    getMemberById, parentCount, isOwner, updateMemberProfile, createProfile, removeMember, transferOwnership, setMemberRole, listMembers, balances,
+    isEmpty, getMemberById, parentCount, isOwner, updateMemberProfile, createProfile, removeMember, transferOwnership, setMemberRole, listMembers, balances,
     listChores, getChore, createChore, updateChore, deleteChore, setChoreStatus, approveChore,
     ensureShareToken, getChoreByToken,
     listChoreMedia, mediaBytes, getChoreMedia, addChoreMedia, deleteChoreMedia, deleteChoreProof,

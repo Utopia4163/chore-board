@@ -382,6 +382,7 @@ function renderBoard() {
   let html = S.me.household.isOwner && !S.me.household.timeZone
     ? `<button type="button" class="btn ghost zone-notice" data-action="household">🕒 Streak days are counted in UTC. Set your time zone</button>`
     : '';
+  html += exportReminderHtml();
   html += renderStreaks();
   if (openCash || openPts) {
     html += `<div class="board-totals">
@@ -1253,6 +1254,7 @@ function householdModal() {
       <label class="check-row"><input type="checkbox" name="shareLinks"${h.shareLinks ? ' checked' : ''}>
         <span>Allow public share links for open jobs
           <span class="hint">Anyone with a link sees that job’s title, description, reward and first photo, without signing in. Proof photos are never shown. Turning this off stops every link; turning it on again revives them.</span></span></label>
+      ${backupButtonsHtml()}
       <button type="button" class="btn ghost wide" data-action="transfer">🔑 Transfer ownership</button>
       <button type="button" class="btn danger wide" data-action="delete-household">🗑 Delete household</button>
       <div class="modal-actions">
@@ -1298,6 +1300,9 @@ document.addEventListener('click', (e) => {
     case 'remove-member': return removeMemberModal(S.members.find((m) => m.id === id));
     case 'delete-account': return deleteAccountModal();
     case 'transfer':      return transferModal();
+    case 'export-done':   return exportDone();
+    case 'export-later':  return exportLater();
+    case 'import-backup': return importModal();
     case 'delete-household': return deleteHouseholdModal();
     case 'kid-mode':   return kidModeModal();
     case 'kid-back':   return leaveKidMode();

@@ -6,6 +6,7 @@
 
 const express = require('express');
 const { handle } = require('../handle');
+const portability = require('../portability');
 
 const EMOJI_RE = /^\p{Extended_Pictographic}/u;
 
@@ -13,6 +14,7 @@ const router = express.Router();
 
 router.get('/', handle(async (req, res, db, after) => {
   const household = await db.getHousehold();
+  const isOwner = await db.isOwner(req.member.id);
   res.json({
     member: req.member,
     balances: await db.balances(req.member.id),
@@ -23,7 +25,11 @@ router.get('/', handle(async (req, res, db, after) => {
       currency: household.currency,
       timeZone: household.time_zone,
       shareLinks: household.share_links,
-      isOwner: await db.isOwner(req.member.id),
+      ...(isOwner && {
+        exportReminder: portability.reminderDue(household),
+        canImport: await db.isEmpty(),
+      }),
+      isOwner,
     },
   });
 }));
