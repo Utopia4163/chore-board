@@ -98,8 +98,8 @@ storage provider's tools.) Keep both files somewhere other than this server.
 **Restore** into a fresh install of the same or a newer version:
 
 ```bash
-docker compose up -d db app          # the app's first start creates the database role the dump refers to
-# wait until it answers http://localhost:3000/api/health
+docker compose up -d                 # the app's first start creates the database role the dump refers to
+# wait a few seconds until the site answers
 docker compose exec -T db pg_restore -U choreboard -d choreboard --clean --if-exists --no-owner < chore-board-2026-01-01.dump
 docker compose exec -T app tar -C /data -xf - < chore-board-media-2026-01-01.tar
 docker compose restart app

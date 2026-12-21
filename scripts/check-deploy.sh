@@ -32,7 +32,7 @@ code=$(curl -ks -o /dev/null -w '%{http_code}' -H 'Content-Type: application/jso
 dc exec -T db pg_dump -U choreboard -Fc choreboard > "$work/db.dump"
 dc exec -T app tar -C /data -cf - . > "$work/media.tar"
 dc down -v
-dc up -d db app
+dc up -d
 wait_health
 dc exec -T db pg_restore -U choreboard -d choreboard --clean --if-exists --no-owner < "$work/db.dump"
 dc exec -T app tar -C /data -xf - < "$work/media.tar"
