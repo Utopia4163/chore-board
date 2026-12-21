@@ -7,6 +7,7 @@
 const { APP_URL } = require('./config');
 const { findMembershipByUser, inHousehold, query } = require('./db');
 const { sessionInfo, setActing } = require('./sessions');
+const privacy = require('./privacy');
 
 const APP_ORIGIN = new URL(APP_URL).origin;
 
@@ -31,6 +32,14 @@ async function identify(req, res, next) {
         return res.status(403).json({
           error: 'This household has been suspended.', code: 'suspended', canExport: Boolean(owner),
         });
+      }
+    }
+    // A parent must have accepted the current privacy and terms (a new version asks again).
+    const page = privacy.current();
+    if (page && session.userId && !(req.method === 'POST' && req.path === '/me/privacy/accept')) {
+      const role = (await query('SELECT role FROM memberships WHERE id = $1', [own.id])).rows[0]?.role;
+      if (role === 'parent' && !await privacy.hasAccepted(session.userId, page.version)) {
+        return res.status(403).json({ error: 'Please accept the privacy and terms to continue.', code: 'privacy_required' });
       }
     }
     let memberId = own.id;

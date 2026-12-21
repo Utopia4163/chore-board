@@ -89,6 +89,8 @@ function toast(msg) {
   toastTimer = setTimeout(() => el.classList.remove('show'), 2600);
 }
 
+let privacyInfo = null; // { version, title } when the operator set a privacy page
+
 async function api(path, opts = {}) {
   const res = await fetch(path, {
     headers: { 'Content-Type': 'application/json' },
@@ -101,8 +103,10 @@ async function api(path, opts = {}) {
     // A session that ended while the app was open: back to the sign-in screen.
     if (res.status === 401 && !path.startsWith('/api/auth/')) showSignIn();
     if (res.status === 403 && data.code === 'suspended') showSuspended(data);
+    if (res.status === 403 && data.code === 'privacy_required') showPrivacyRequired();
     throw Object.assign(new Error(data.error || `Request failed (${res.status})`), { status: res.status, code: data.code });
   }
+  if (path === '/api/auth/state') privacyInfo = data.privacy || null;
   return data;
 }
 
@@ -395,6 +399,10 @@ function renderBoard() {
   if (mine.length) html += section('💪 My jobs', mine);
   if (!isParent() && review.filter((c) => c.claimed_by === meId).length) {
     html += section('⏳ Waiting for review', review.filter((c) => c.claimed_by === meId));
+  }
+  if (isParent() && S.me.household.starterJobs && !S.chores.length) {
+    html += `<div class="empty"><span class="big">✨</span>New here? Add a few everyday jobs to start with.
+      <button type="button" class="btn" data-action="starter-jobs">Add starter jobs</button></div>`;
   }
   html += section('📋 Up for grabs', open, isParent() ? 'Nothing posted — hit “Post a job”!' : 'No jobs right now. Check back soon!');
   if (others.length) html += section('🏃 Being worked on', others);
@@ -1317,6 +1325,7 @@ document.addEventListener('click', (e) => {
       }
       return;
     case 'methods':    return methodsModal();
+    case 'starter-jobs': return act(api('/api/household/starter-jobs', { method: 'POST' }), 'Starter jobs added');
     case 'media': {
       const url = mediaUrl(el.dataset.chore, el.dataset.id);
       openModal(el.dataset.kind === 'image'

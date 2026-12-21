@@ -10,11 +10,16 @@ const express = require('express');
 const path = require('path');
 
 const { identify, sameSiteWrites } = require('./auth');
+const limits = require('./ratelimit');
 
 const PUBLIC_DIR = path.join(__dirname, '..', 'public');
 
 const app = express();
 app.disable('x-powered-by');
+// How many proxies sit in front decides which address is the client's (TRUST_PROXY).
+app.set('trust proxy', limits.trustProxySetting());
+// Counted before anything is read from the request.
+app.use('/api', limits.apiLimits);
 // Postgres text cannot hold NUL characters, so drop them on the way in.
 const noNul = (_key, value) => (typeof value === 'string' ? value.replaceAll('\u0000', '') : value);
 app.use(express.json({ limit: '256kb', reviver: noNul }));
@@ -23,7 +28,7 @@ app.use(express.json({ limit: '256kb', reviver: noNul }));
 app.get('/api/health', (_req, res) => res.json({ ok: true, app: 'chore-board' }));
 
 // Public share pages (no sign-in)
-app.use('/share', require('./routes/share'));
+app.use('/share', limits.shareLimits, require('./routes/share'));
 
 app.use('/api', sameSiteWrites);
 app.use('/api/auth', require('./routes/signin'));
@@ -45,6 +50,14 @@ function sendShell(_req, res) {
 }
 
 app.get(['/', '/index.html'], sendShell);
+app.get('/privacy', (_req, res) => {
+  const page = require('./privacy').current();
+  if (!page) return res.status(404).send('Not found');
+  res.set('Cache-Control', 'no-store');
+  res.type('html').send(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${page.title.replace(/[<>&"]/g, '')}</title><link rel="stylesheet" href="/styles.css"></head>
+<body class="privacy-page"><main class="privacy-text">${page.html}<p><a href="/">Back to the app</a></p></main></body></html>`);
+});
 app.get('/operator', (_req, res) => {
   res.set('Cache-Control', 'no-store');
   res.sendFile(path.join(PUBLIC_DIR, 'operator.html'), { cacheControl: false });

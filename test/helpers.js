@@ -17,6 +17,7 @@ async function admin(sql) {
 
 /** Start the app on a fresh database and data directory; returns helpers to drive it over HTTP. */
 async function startApp({ appUrl = 'https://chores.example.test/', env = {} } = {}) {
+  process.env.RATE_LIMITS = 'off'; // tests make hundreds of requests from one address; limits have their own tests
   Object.assign(process.env, env);
   // TEST_MEDIA_DRIVER=s3 runs the whole suite against a fake S3 server instead of the disk.
   let s3;

@@ -795,3 +795,8 @@ a.btn { text-decoration: none; display: inline-block; text-align: center; }
 .op-card { margin: 0 0 18px; }
 .op-household.suspended { opacity: .7; }
 .row-card .s { font-size: .8rem; color: var(--ink-soft); font-weight: 600; }
+
+/* Privacy page and acceptance */
+.check { display: flex; gap: 8px; align-items: flex-start; font-size: .9rem; margin: 10px 0; }
+.check input { margin-top: 3px; }
+.privacy-text { max-width: 640px; margin: 0 auto; padding: 16px; line-height: 1.5; }

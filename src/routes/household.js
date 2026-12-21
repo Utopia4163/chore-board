@@ -11,6 +11,7 @@ const route = require('../route');
 const accounts = require('../accounts');
 const { inHousehold } = require('../db');
 const portability = require('../portability');
+const { addStarterJobs } = require('../starter');
 
 const router = express.Router();
 
@@ -43,6 +44,14 @@ const ownerOnly = (req, res) => {
 };
 
 // Hand ownership to another parent who has an account.
+// A parent adds the starter jobs to an empty board.
+router.post('/starter-jobs', handle(async (req, res, db) => {
+  if (req.member.role !== 'parent') return res.status(403).json({ error: 'Parents only' });
+  const added = await addStarterJobs(db, req.member.id);
+  if (!added) return res.status(409).json({ error: 'The board already has jobs on it' });
+  res.status(201).json({ added });
+}));
+
 router.post('/transfer', route(async (req, res) => {
   if (!ownerOnly(req, res)) return;
   await accounts.reauth(req.session.userId, req.body?.password);
