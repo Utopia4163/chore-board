@@ -74,6 +74,9 @@ async function migrate() {
   });
 }
 
+const lockHousehold = (client, householdId) =>
+  client.query('SELECT pg_advisory_xact_lock($1, $2)', [LOCK_HOUSEHOLD, householdId]);
+
 /**
  * Run fn(store) in one transaction limited to one household. With `lock`,
  * requests that change the same household run one at a time, so
@@ -130,6 +133,6 @@ async function householdForShareToken(token) {
 }
 
 module.exports = {
-  migrate, close, transaction, inHousehold, query,
+  migrate, close, transaction, inHousehold, query, lockHousehold,
   findMembershipByUser, lockHouseholdCreation, createHousehold, createAccountMember, householdForShareToken,
 };

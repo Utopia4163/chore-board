@@ -25,7 +25,7 @@ test.before(async () => {
 test.after(() => t.stop());
 
 test('a new household uses $ and has no time zone chosen', async () => {
-  assert.deepStrictEqual(await household('pat'), { currency: '$', timeZone: null, isOwner: true });
+  assert.deepStrictEqual(await household('pat'), { name: 'My household', currency: '$', timeZone: null, isOwner: true });
   assert.strictEqual((await household('kim')).isOwner, false);
 });
 
@@ -57,7 +57,7 @@ test('the currency symbol reaches the app and the share page', async () => {
 test('one household changing settings does not touch another', async () => {
   const made = await t.db.transaction((client) => t.db.createHousehold(client,
     { name: 'Other', ownerEmail: 'bob@example.test', ownerName: 'Bob', currency: '₹', timeZone: 'Asia/Kolkata' }));
-  assert.deepStrictEqual(await household('bob'), { currency: '₹', timeZone: 'Asia/Kolkata', isOwner: true });
+  assert.deepStrictEqual(await household('bob'), { name: 'Other', currency: '₹', timeZone: 'Asia/Kolkata', isOwner: true });
   ok(await set('bob', { currency: '£' }));
   assert.strictEqual((await household('pat')).currency, 'CHF');
   const first = (await t.membership('pat')).household_id;

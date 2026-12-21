@@ -59,7 +59,7 @@ router.delete('/members/:id/pin', requireParent, route(async (req, res) => {
 
 async function requireKid(req, id) {
   const { query } = require('../db');
-  const { rows } = await query('SELECT role FROM memberships WHERE household_id = $1 AND id = $2', [req.householdId, id]);
+  const { rows } = await query('SELECT role FROM memberships WHERE household_id = $1 AND id = $2 AND removed_at IS NULL', [req.householdId, id]);
   if (!rows[0]) throw new accounts.Refused(404, 'No such member');
   if (rows[0].role !== 'kid') throw new accounts.Refused(400, 'Only a kid can have a profile PIN. Parents use the parent PIN.');
 }

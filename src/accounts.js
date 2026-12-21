@@ -7,7 +7,8 @@
 'use strict';
 
 const { APP_URL, householdCreation, PRIVATE_ADDRESS, localSignIn } = require('./config');
-const { query, transaction, createHousehold, createAccountMember, lockHouseholdCreation } = require('./db');
+const { query, transaction, inHousehold, lockHousehold, createHousehold, createAccountMember, lockHouseholdCreation } = require('./db');
+const { unlinkMedia } = require('./media');
 const { hashPassword, verifyPassword, validPassword, MIN_LENGTH } = require('./password');
 const { newToken, hashToken } = require('./tokens');
 const { cleanCurrency, cleanTimeZone } = require('./household');
@@ -179,7 +180,7 @@ async function createInvite(householdId, actor, role) {
 
 /** An invite for a profile that exists but has no account: the new account is attached to its history. */
 async function createProfileInvite(householdId, actor, memberId) {
-  const target = (await query('SELECT id, role, user_id FROM memberships WHERE household_id = $1 AND id = $2',
+  const target = (await query('SELECT id, role, user_id FROM memberships WHERE household_id = $1 AND id = $2 AND removed_at IS NULL',
     [householdId, memberId])).rows[0];
   if (!target) throw new Refused(404, 'No such member');
   if (target.user_id) throw new Refused(409, 'This person already has an account');
@@ -286,7 +287,8 @@ async function createReset(householdId, actor, memberId) {
   needLocal();
   const { rows } = await query(
     `SELECT m.id, m.user_id, m.role, m.is_owner, u.has_password
-       FROM memberships m LEFT JOIN users u ON u.id = m.user_id WHERE m.household_id = $1 AND m.id = $2`,
+       FROM memberships m LEFT JOIN users u ON u.id = m.user_id
+      WHERE m.household_id = $1 AND m.id = $2 AND m.removed_at IS NULL`,
     [householdId, memberId]);
   const target = rows[0];
   if (!target) throw new Refused(404, 'No such member');
@@ -345,7 +347,66 @@ async function resetPassword({ token, password } = {}) {
   });
 }
 
+// ─── Leaving ─────────────────────────────────────────────────────────────────
+
+/** Ask for the password again before something that cannot be undone (a session alone is not enough for a password account). */
+async function reauth(userId, password) {
+  const user = (await query('SELECT has_password, password_hash FROM users WHERE id = $1', [userId])).rows[0];
+  if (!user?.has_password) return;
+  const key = `reauth:${userId}`;
+  await claimAttempt(key);
+  // 403, not 401: the app treats 401 as "your session ended".
+  if (!await verifyPassword(password, user.password_hash)) throw new Refused(403, 'Wrong password');
+  await clearAttempts(key);
+}
+
+/** Everything that let a removed member (or their devices) in or act for the household. */
+async function removeMemberAccess(householdId, memberId) {
+  await query('DELETE FROM sessions WHERE member_id = $1', [memberId]);
+  await query('UPDATE sessions SET acting_member_id = NULL WHERE acting_member_id = $1', [memberId]);
+  await query('DELETE FROM member_pins WHERE household_id = $1 AND member_id = $2', [householdId, memberId]);
+  await query('DELETE FROM invites WHERE household_id = $1 AND (member_id = $2 OR created_by = $2)', [householdId, memberId]);
+  await query('DELETE FROM pairings WHERE household_id = $1 AND (member_id = $2 OR created_by = $2)', [householdId, memberId]);
+  await query('DELETE FROM password_resets WHERE created_by = $1', [memberId]);
+}
+
+/** Take someone out of the household, keeping the household's records. */
+async function removeMember(householdId, actorId, memberId, { former = false } = {}) {
+  const files = await inHousehold(householdId, { lock: true }, (db) => db.removeMember(memberId, { former, decidedBy: actorId }));
+  await removeMemberAccess(householdId, memberId);
+  files.forEach(unlinkMedia);
+}
+
+/**
+ * Erase a person's account. Their name leaves the household's records
+ * ("Former member"); the records stay. An owner has to hand over or delete first.
+ */
+async function deleteAccount(userId, { password } = {}) {
+  await reauth(userId, password);
+  const own = (await query('SELECT id, household_id, is_owner FROM memberships WHERE user_id = $1', [userId])).rows[0];
+  if (own?.is_owner) throw new Refused(409, 'You own this household. Transfer ownership or delete the household first.');
+  if (own) await removeMember(own.household_id, own.id, own.id, { former: true });
+  await query('DELETE FROM users WHERE id = $1', [userId]);
+}
+
+/** Delete a household, every record in it and its uploaded files. */
+async function deleteHousehold(householdId, userId, { password, confirm } = {}) {
+  await reauth(userId, password);
+  const files = await transaction(async (client) => {
+    await lockHousehold(client, householdId);
+    const household = (await client.query('SELECT name FROM households WHERE id = $1', [householdId])).rows[0];
+    if (!household || String(confirm ?? '').trim() !== household.name.trim()) {
+      throw new Refused(400, 'Type the household name exactly to confirm');
+    }
+    const media = (await client.query('SELECT filename FROM chore_media WHERE household_id = $1', [householdId])).rows;
+    await client.query('DELETE FROM households WHERE id = $1', [householdId]);
+    return media.map((m) => m.filename);
+  });
+  files.forEach(unlinkMedia);
+}
+
 module.exports = {
+  reauth, removeMemberAccess, removeMember, deleteAccount, deleteHousehold,
   Refused, claimAttempt, clearAttempts, canCreateHousehold, methodOf, signUp, signIn, createHouseholdFor, addPassword,
   createInvite, createProfileInvite, describeInvite, acceptInvite, joinWithInvite,
   createReset, createOwnerReset, describeReset, resetPassword,

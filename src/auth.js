@@ -20,12 +20,12 @@ async function identify(req, res, next) {
     const session = await sessionInfo(req, res);
     if (!session) return res.status(401).json({ error: 'Please sign in' });
     const own = session.memberId
-      ? (await query('SELECT id, household_id FROM memberships WHERE id = $1', [session.memberId])).rows[0]
+      ? (await query('SELECT id, household_id FROM memberships WHERE id = $1 AND removed_at IS NULL', [session.memberId])).rows[0]
       : await findMembershipByUser(session.userId);
     if (!own) return res.status(403).json({ error: 'You are not in a household. Ask for an invite link.' });
     let memberId = own.id;
     if (session.actingId) {
-      const kid = (await query("SELECT id FROM memberships WHERE id = $1 AND household_id = $2 AND role = 'kid'",
+      const kid = (await query("SELECT id FROM memberships WHERE id = $1 AND household_id = $2 AND role = 'kid' AND removed_at IS NULL",
         [session.actingId, own.household_id])).rows[0];
       if (kid) memberId = kid.id; else await setActing(session.hash, null); // the kid is gone or grown up
     }
