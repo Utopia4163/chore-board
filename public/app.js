@@ -499,7 +499,8 @@ function renderFamily() {
         <button class="btn ghost small" data-action="roster-history" data-id="${m.id}">History</button>
         ${m.role === 'kid' ? `<button class="btn ghost small" data-action="access" data-id="${m.id}">Access</button>` : ''}
         ${mayReset(m) ? `<button class="btn ghost small" data-action="reset-link" data-id="${m.id}">Reset password</button>` : ''}
-        ${!self ? `<button class="btn ghost small" data-action="toggle-role" data-id="${m.id}" data-role="${m.role}">
+        ${mayRemove(m) ? `<button class="btn ghost small" data-action="remove-member" data-id="${m.id}">Remove</button>` : ''}
+        ${!self && S.me.household.isOwner ? `<button class="btn ghost small" data-action="toggle-role" data-id="${m.id}" data-role="${m.role}">
           ${m.role === 'parent' ? 'Make kid' : 'Make parent'}</button>` : ''}
       </div>` : '';
     return `<div class="row-card"><span class="em">${esc(m.avatar)}</span>
@@ -1214,7 +1215,8 @@ function profileModal() {
         <button type="button" class="btn ghost wide" data-action="parent-pin">🔒 ${m.has_pin ? 'Change' : 'Set'} parent PIN</button>` : ''}
       ${ownSignIn() ? `
         <button type="button" class="btn ghost wide" data-action="methods">🔑 Sign-in methods</button>
-        <button type="button" class="btn ghost wide" data-action="sign-out">🚪 Sign out</button>` : ''}
+        <button type="button" class="btn ghost wide" data-action="sign-out">🚪 Sign out</button>
+        ${S.me.household.isOwner ? '' : '<button type="button" class="btn ghost wide" data-action="delete-account">🗑 Delete my account</button>'}` : ''}
       ${S.me.household.isOwner ? '<button type="button" class="btn ghost wide" data-action="household">⚙️ Household settings</button>' : ''}
       <button type="button" class="btn ghost reload" data-reload>🔄 Refresh app</button>
       <div class="modal-actions">
@@ -1248,6 +1250,8 @@ function householdModal() {
         <input type="text" name="currency" required maxlength="5" value="${esc(h.currency)}"></div>
       <div class="field"><label>Time zone</label>
         <select name="timeZone">${zones.map((z) => `<option${z === zone ? ' selected' : ''}>${esc(z)}</option>`).join('')}</select></div>
+      <button type="button" class="btn ghost wide" data-action="transfer">🔑 Transfer ownership</button>
+      <button type="button" class="btn danger wide" data-action="delete-household">🗑 Delete household</button>
       <div class="modal-actions">
         <button type="button" class="btn ghost" data-close>Cancel</button>
         <button type="submit" class="btn">Save</button>
@@ -1288,6 +1292,10 @@ document.addEventListener('click', (e) => {
     case 'invite':     return inviteModal();
     case 'reset-link': return createResetLink(S.members.find((m) => m.id === id));
     case 'sign-out':   return signOut();
+    case 'remove-member': return removeMemberModal(S.members.find((m) => m.id === id));
+    case 'delete-account': return deleteAccountModal();
+    case 'transfer':      return transferModal();
+    case 'delete-household': return deleteHouseholdModal();
     case 'kid-mode':   return kidModeModal();
     case 'kid-back':   return leaveKidMode();
     case 'parent-pin': return setPinModal({ mine: true });

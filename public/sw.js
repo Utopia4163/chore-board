@@ -2,7 +2,7 @@
 
 'use strict';
 
-const CACHE = 'chore-board-v5';
+const CACHE = 'chore-board-v6';
 
 const SHELL = [
   '/',
@@ -10,6 +10,7 @@ const SHELL = [
   '/app.js',
   '/signin.js',
   '/kids.js',
+  '/leaving.js',
   '/icons/icon-192.png',
   '/icons/icon-512.png',
 ];

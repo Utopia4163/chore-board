@@ -66,6 +66,11 @@ router.get('/oidc/callback', route(async (req, res) => {
   res.redirect(303, await oidc.finish(req, res));
 }));
 
+router.post('/delete-account', needUser(async (req, res, userId) => {
+  await accounts.deleteAccount(userId, req.body || {});
+  await endSession(req, res);
+  res.json({ ok: true });
+}));
 router.post('/household', needUser(async (req, res, userId) => {
   await accounts.createHouseholdFor(userId, req.body || {});
   res.status(201).json({ ok: true });

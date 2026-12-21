@@ -29,7 +29,7 @@ async function memberIn(householdId, memberId) {
   return (await query(
     `SELECT m.id, m.name, m.role, m.user_id, (p.member_id IS NOT NULL) AS has_pin
        FROM memberships m LEFT JOIN member_pins p ON p.member_id = m.id
-      WHERE m.household_id = $1 AND m.id = $2`, [householdId, memberId])).rows[0];
+      WHERE m.household_id = $1 AND m.id = $2 AND m.removed_at IS NULL`, [householdId, memberId])).rows[0];
 }
 
 async function createPairing(householdId, actor, memberId) {

@@ -70,10 +70,10 @@ function createStore(client, hid) {
 
   // ─── Members ───────────────────────────────────────────────────────────────
 
-  const getMemberById = (id) => one(`${MEMBER_SELECT} WHERE m.household_id = $1 AND m.id = $2`, [hid, toId(id)]);
+  const getMemberById = (id) => one(`${MEMBER_SELECT} WHERE m.household_id = $1 AND m.id = $2 AND m.removed_at IS NULL`, [hid, toId(id)]);
 
   const parentCount = async () =>
-    (await one("SELECT COUNT(*) AS n FROM memberships WHERE household_id = $1 AND role = 'parent'", [hid])).n;
+    (await one("SELECT COUNT(*) AS n FROM memberships WHERE household_id = $1 AND role = 'parent' AND removed_at IS NULL", [hid])).n;
 
   const isOwner = async (id) =>
     Boolean((await one('SELECT is_owner FROM memberships WHERE household_id = $1 AND id = $2', [hid, toId(id)]))?.is_owner);
@@ -91,6 +91,45 @@ function createStore(client, hid) {
     return getMemberById(rows[0].id);
   }
 
+  /**
+   * End a member's place in the household but keep their history. Jobs they
+   * were working on or had finished go back on the board, their streaks end and
+   * their pending reward requests are declined. With `former`, the record also
+   * loses their name ("Former member"). Returns media files to delete.
+   */
+  async function removeMember(id, { former = false, decidedBy } = {}) {
+    const mid = toId(id);
+    if (await isOwner(mid)) throw new Error('the owner cannot be removed');
+    const files = [];
+    const jobs = await all(
+      "SELECT id, checklist, self_reported FROM chores WHERE household_id = $1 AND claimed_by = $2 AND status IN ('claimed', 'done')",
+      [hid, mid]);
+    for (const job of jobs) {
+      if (job.self_reported) { // an unreviewed claim of work nobody assigned
+        files.push(...await deleteChore(job.id));
+        continue;
+      }
+      files.push(...await deleteChoreProof(job.id));
+      let checklist = job.checklist;
+      try { checklist = JSON.stringify(JSON.parse(job.checklist).map((s) => ({ t: s.t, d: 0 }))); } catch { /* none or unreadable */ }
+      await update('chores', job.id, { status: 'open', claimed_by: null, claimed_at: null, review_note: null, checklist });
+    }
+    for (const r of await all("SELECT id FROM redemptions WHERE household_id = $1 AND member_id = $2 AND status = 'pending'", [hid, mid])) {
+      await declineRedemption(r.id, decidedBy ?? mid, 'Member removed');
+    }
+    await client.query('DELETE FROM habits WHERE household_id = $1 AND member_id = $2', [hid, mid]);
+    await update('memberships', mid, {
+      removed_at: Date.now(), user_id: null, ...(former && { name: 'Former member', avatar: '🙂' }),
+    });
+    return files;
+  }
+
+  /** Hand ownership to another parent. */
+  async function transferOwnership(fromId, toMemberId) {
+    await update('memberships', fromId, { is_owner: false });
+    await update('memberships', toMemberId, { is_owner: true });
+  }
+
   async function setMemberRole(id, role) {
     await update('memberships', id, { role });
     return getMemberById(id);
@@ -105,7 +144,7 @@ function createStore(client, hid) {
   }
 
   async function listMembers() {
-    const members = await all(`${MEMBER_SELECT} WHERE m.household_id = $1 ORDER BY m.created_at, m.id`, [hid]);
+    const members = await all(`${MEMBER_SELECT} WHERE m.household_id = $1 AND m.removed_at IS NULL ORDER BY m.created_at, m.id`, [hid]);
     const out = [];
     for (const m of members) {
       const done = await one(
@@ -334,7 +373,7 @@ function createStore(client, hid) {
 
   return {
     getHousehold, updateHousehold,
-    getMemberById, parentCount, isOwner, updateMemberProfile, createProfile, setMemberRole, listMembers, balances,
+    getMemberById, parentCount, isOwner, updateMemberProfile, createProfile, removeMember, transferOwnership, setMemberRole, listMembers, balances,
     listChores, getChore, createChore, updateChore, deleteChore, setChoreStatus, approveChore,
     ensureShareToken, getChoreByToken,
     listChoreMedia, getChoreMedia, addChoreMedia, deleteChoreMedia, deleteChoreProof,

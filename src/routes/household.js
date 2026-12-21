@@ -7,6 +7,9 @@
 const express = require('express');
 const { handle } = require('../handle');
 const { cleanCurrency, cleanTimeZone } = require('../household');
+const route = require('../route');
+const accounts = require('../accounts');
+const { inHousehold } = require('../db');
 
 const router = express.Router();
 
@@ -26,6 +29,34 @@ router.patch('/', handle(async (req, res, db) => {
   }
   const household = Object.keys(fields).length ? await db.updateHousehold(fields) : await db.getHousehold();
   res.json({ household: { currency: household.currency, timeZone: household.time_zone } });
+}));
+
+const ownerOnly = (req, res) => {
+  if (req.member.is_owner && req.session.userId) return true;
+  res.status(403).json({ error: 'Only the household owner can do this' });
+  return false;
+};
+
+// Hand ownership to another parent who has an account.
+router.post('/transfer', route(async (req, res) => {
+  if (!ownerOnly(req, res)) return;
+  await accounts.reauth(req.session.userId, req.body?.password);
+  const result = await inHousehold(req.householdId, { lock: true }, async (db) => {
+    const target = await db.getMemberById(Number(req.body?.memberId));
+    if (!target || target.role !== 'parent' || !target.email || target.id === req.member.id) {
+      return { status: 400, error: 'Pick another parent who has an account' };
+    }
+    await db.transferOwnership(req.member.id, target.id);
+  });
+  if (result) return res.status(result.status).json({ error: result.error });
+  res.json({ ok: true });
+}));
+
+// Delete the household and everything in it.
+router.delete('/', route(async (req, res) => {
+  if (!ownerOnly(req, res)) return;
+  await accounts.deleteHousehold(req.householdId, req.session.userId, req.body || {});
+  res.json({ ok: true });
 }));
 
 module.exports = router;

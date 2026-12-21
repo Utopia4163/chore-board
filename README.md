@@ -56,6 +56,25 @@ a kid's permissions and cannot sign out or reach account settings. Only the
 parent's PIN (set the first time) ends kid mode; wrong guesses cost a growing
 delay on that device.
 
+## Leaving and deleting
+
+- **Remove a member** (Family tab): parents remove kids, the owner removes
+  parents. They lose access and their devices stop working. Jobs and earnings
+  already recorded stay in the household's history under their name; jobs they
+  were working on go back on the board, and their streaks and reward requests
+  end. Money still owed to them is no longer shown, so pay out first.
+- **Delete my account** (Profile): erases the person's sign-in details and
+  removes them from the household. The records stay, with their name replaced
+  by "Former member".
+- **Owner:** only the owner promotes and demotes. The owner cannot leave or
+  delete their account until they transfer ownership to another parent with an
+  account, or delete the household (both under Household settings).
+- **Delete household:** removes every record, photo and share link. There is
+  no backup. People's own accounts remain, without a household.
+
+Password accounts must re-enter their password for account deletion,
+ownership transfer and household deletion.
+
 ## Single sign-on (optional)
 
 An instance can offer one OpenID Connect provider (Google, Authelia, Keycloak,
