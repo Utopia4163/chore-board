@@ -6,7 +6,7 @@
 // ─── State ───────────────────────────────────────────────────────────────────
 
 const S = {
-  me: null,           // { member, balances, pending?, config }
+  me: null,           // { member, balances, pending?, household }
   chores: [],
   habits: [],
   members: [],
@@ -15,7 +15,7 @@ const S = {
 };
 
 const isParent = () => S.me?.member?.role === 'parent';
-const CUR = () => S.me?.config?.currency || '$';
+const CUR = () => S.me?.household?.currency || '$';
 
 const EMOJIS = ['🙂','😎','🦖','🦄','🐯','🐸','🐼','🦊','🐨','🐵','🦁','🐷','🤖','👻','🐙','🦉','🐝','🐢','🌟','⚡','🍕','🎮','⚽','🎨'];
 
@@ -374,7 +374,10 @@ function renderBoard() {
   const openCash = open.filter((c) => c.reward_type === 'money').reduce((s, c) => s + c.reward_amount, 0);
   const openPts = open.filter((c) => c.reward_type === 'points').reduce((s, c) => s + c.reward_amount, 0);
 
-  let html = renderStreaks();
+  let html = S.me.household.isOwner && !S.me.household.timeZone
+    ? `<button type="button" class="btn ghost zone-notice" data-action="household">🕒 Streak days are counted in UTC. Set your time zone</button>`
+    : '';
+  html += renderStreaks();
   if (openCash || openPts) {
     html += `<div class="board-totals">
       ${openCash ? `<div class="total money"><span class="v">${money(openCash)}</span><span class="l">cash up for grabs</span></div>` : ''}
@@ -1195,6 +1198,7 @@ function profileModal() {
         <div class="emoji-grid">${EMOJIS.map((e) => `<button type="button" data-em="${e}" class="${e === avatar ? 'on' : ''}">${e}</button>`).join('')}</div></div>
       <div class="field"><label>Signed in as</label>
         <input type="text" disabled value="${esc(m.email)} · ${m.role}"></div>
+      ${S.me.household.isOwner ? '<button type="button" class="btn ghost wide" data-action="household">⚙️ Household settings</button>' : ''}
       <button type="button" class="btn ghost reload" data-reload>🔄 Refresh app</button>
       <div class="modal-actions">
         <button type="button" class="btn ghost" data-close>Cancel</button>
@@ -1211,6 +1215,31 @@ function profileModal() {
   }));
 
   $('[data-reload]', root).addEventListener('click', reloadApp);
+}
+
+// Owner only: currency symbol and time zone for the whole household. The zone
+// starts at the saved one, or this browser's if none has been chosen.
+function householdModal() {
+  const h = S.me.household;
+  const zone = h.timeZone || Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+  const known = Intl.supportedValuesOf ? Intl.supportedValuesOf('timeZone') : [];
+  const zones = [...new Set([zone, 'UTC', ...known])].sort();
+  openModal(`
+    <h2>⚙️ Household settings</h2>
+    <form>
+      <div class="field"><label>Currency symbol</label>
+        <input type="text" name="currency" required maxlength="5" value="${esc(h.currency)}"></div>
+      <div class="field"><label>Time zone</label>
+        <select name="timeZone">${zones.map((z) => `<option${z === zone ? ' selected' : ''}>${esc(z)}</option>`).join('')}</select></div>
+      <div class="modal-actions">
+        <button type="button" class="btn ghost" data-close>Cancel</button>
+        <button type="submit" class="btn">Save</button>
+      </div>
+    </form>`, (form) => {
+    const body = { currency: form.currency.value, timeZone: form.timeZone.value };
+    closeModal();
+    act(api('/api/household', { method: 'PATCH', body }), 'Household settings saved');
+  });
 }
 
 // Wipe every local cache + service worker, then reload a completely fresh copy.
@@ -1238,6 +1267,7 @@ document.addEventListener('click', (e) => {
   const chore = S.chores.find((c) => c.id === id);
 
   switch (el.dataset.action) {
+    case 'household': return householdModal();
     case 'media': {
       const url = mediaUrl(el.dataset.chore, el.dataset.id);
       openModal(el.dataset.kind === 'image'

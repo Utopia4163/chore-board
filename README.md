@@ -42,8 +42,9 @@ npm test
 | `DATABASE_URL` | none (set by Compose) | PostgreSQL connection; the user needs `CREATEROLE` or superuser |
 | `DATA_DIR` | `./data` (`/data` in Docker) | Uploaded media |
 | `TEMP_IDENTITY_EMAIL` | none | Temporary: who every request is, until sign-in exists |
-| `CURRENCY_SYMBOL` | `$` | Shown with cash rewards |
-| `APP_TIMEZONE` | `America/New_York` | Decides when a day ends for habit streaks |
+
+The household owner sets the currency symbol and time zone in the app, under
+their profile. The time zone decides when a day ends for habit streaks.
 
 ## License
 

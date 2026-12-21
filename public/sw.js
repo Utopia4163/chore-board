@@ -2,7 +2,7 @@
 
 'use strict';
 
-const CACHE = 'chore-board-v1';
+const CACHE = 'chore-board-v2';
 
 const SHELL = [
   '/',

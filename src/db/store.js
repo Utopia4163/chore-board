@@ -55,6 +55,17 @@ function createStore(client, hid) {
       [hid, toId(id), ...keys.map((k) => fields[k])]);
   };
 
+  // ─── Household ─────────────────────────────────────────────────────────────
+
+  const getHousehold = () => one('SELECT name, currency, time_zone FROM households WHERE id = $1', [hid]);
+
+  async function updateHousehold(fields) {
+    const keys = Object.keys(fields);
+    await client.query(`UPDATE households SET ${keys.map((k, i) => `${k} = $${i + 2}`).join(', ')} WHERE id = $1`,
+      [hid, ...keys.map((k) => fields[k])]);
+    return getHousehold();
+  }
+
   // ─── Members ───────────────────────────────────────────────────────────────
 
   const getMemberById = (id) => one(`${MEMBER_SELECT} WHERE m.household_id = $1 AND m.id = $2`, [hid, toId(id)]);
@@ -312,6 +323,7 @@ function createStore(client, hid) {
   }
 
   return {
+    getHousehold, updateHousehold,
     getMemberById, parentCount, isOwner, updateMemberProfile, setMemberRole, listMembers, balances,
     listChores, getChore, createChore, updateChore, deleteChore, setChoreStatus, approveChore,
     ensureShareToken, getChoreByToken,

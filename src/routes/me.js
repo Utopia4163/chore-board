@@ -7,17 +7,21 @@
 const express = require('express');
 const { handle } = require('../handle');
 
-const CURRENCY = process.env.CURRENCY_SYMBOL || '$';
 const EMOJI_RE = /^\p{Extended_Pictographic}/u;
 
 const router = express.Router();
 
 router.get('/', handle(async (req, res, db, after) => {
+  const household = await db.getHousehold();
   res.json({
     member: req.member,
     balances: await db.balances(req.member.id),
     pending: req.member.role === 'parent' ? await db.pendingCounts() : undefined,
-    config: { currency: CURRENCY },
+    household: {
+      currency: household.currency,
+      timeZone: household.time_zone,
+      isOwner: await db.isOwner(req.member.id),
+    },
   });
 }));
 
