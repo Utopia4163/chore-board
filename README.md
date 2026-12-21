@@ -119,6 +119,13 @@ npm test
 | `PORT` | `3000` | Port the server listens on |
 | `DATABASE_URL` | none (set by Compose) | PostgreSQL connection; the user needs `CREATEROLE` or superuser |
 | `DATA_DIR` | `./data` (`/data` in Docker) | Uploaded media |
+| `MEDIA_DRIVER` | `local` | `local`: files under `DATA_DIR/media/<household>/`. `s3`: an S3-compatible bucket (AWS, Cloudflare R2, MinIO), keyed `<household>/<file>` |
+| `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | none | Required when `MEDIA_DRIVER=s3` |
+| `S3_ENDPOINT` | AWS | Address of a non-AWS store, e.g. `https://<account>.r2.cloudflarestorage.com` |
+| `S3_REGION` | `auto` | Region name; `auto` suits R2, use the real one for AWS |
+| `S3_PATH_STYLE` | `true` | `false` for stores that need bucket-name addresses |
+| `MEDIA_QUOTA_MB` | `500` | Photos and videos one household may keep; `0` = no limit. Per-file limits stay: 4 per job and role, photos 10 MB, videos 60 MB |
+| `MAX_HOUSEHOLDS` | `0` | Households this server may hold; `0` = no limit. Existing households are never affected |
 | `HOUSEHOLD_CREATION` | `closed` | `closed`: only the first household. `open`: anyone can add one. On a public address only single-sign-on accounts can; password accounts need a private one |
 | `LOCAL_SIGN_IN` | `true` | `false`: only single sign-on (needs the `OIDC_*` settings) |
 | `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` | none | One OpenID Connect provider; all three or none |

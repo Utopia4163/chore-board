@@ -161,6 +161,8 @@ function createStore(client, hid) {
     `SELECT * FROM chore_media WHERE household_id = $1 AND chore_id = $2
        AND ($3::text IS NULL OR role = $3) ORDER BY id`, [hid, toId(choreId), role]);
 
+  const mediaBytes = async () =>
+    Number((await one('SELECT COALESCE(SUM(size), 0) AS n FROM chore_media WHERE household_id = $1', [hid])).n);
   const getChoreMedia = (id) => one('SELECT * FROM chore_media WHERE household_id = $1 AND id = $2', [hid, toId(id)]);
 
   async function addChoreMedia({ choreId, role = 'post', kind, mime, filename, size }) {
@@ -376,7 +378,7 @@ function createStore(client, hid) {
     getMemberById, parentCount, isOwner, updateMemberProfile, createProfile, removeMember, transferOwnership, setMemberRole, listMembers, balances,
     listChores, getChore, createChore, updateChore, deleteChore, setChoreStatus, approveChore,
     ensureShareToken, getChoreByToken,
-    listChoreMedia, getChoreMedia, addChoreMedia, deleteChoreMedia, deleteChoreProof,
+    listChoreMedia, mediaBytes, getChoreMedia, addChoreMedia, deleteChoreMedia, deleteChoreProof,
     listHabits, getHabit, createHabit, updateHabit, deleteHabit, completeHabitCycle,
     listLedger, addLedgerEntry,
     listRedemptions, getRedemption, createRedemption, approveRedemption, declineRedemption,

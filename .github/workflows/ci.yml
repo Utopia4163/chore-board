@@ -6,7 +6,11 @@ permissions:
   contents: read
 jobs:
   test:
+    name: test (${{ matrix.media }} media)
     runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        media: [local, s3]
     services:
       postgres:
         image: postgres:17-alpine
@@ -26,6 +30,8 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm test
+        env:
+          TEST_MEDIA_DRIVER: ${{ matrix.media }}
   compose:
     runs-on: ubuntu-latest
     steps:
