@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Chore Board</title>
+  <meta name="description" content="The family job board — post chores, claim them, earn rewards.">
+  <meta name="theme-color" content="#f7efe2" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#211a13" media="(prefers-color-scheme: dark)">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/icons/icon-192.png" type="image/png">
+  <link rel="apple-touch-icon" href="/icons/icon-192.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Chores">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;700;800&family=Nunito:wght@400;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+
+  <header class="topbar">
+    <div class="brand"><span class="pin">📌</span> Chore Board</div>
+    <button class="avatar-chip" id="avatarChip" title="Edit profile">
+      <span class="em" id="chipEmoji">🙂</span><span id="chipName">…</span>
+    </button>
+  </header>
+
+  <main>
+    <section class="view active" id="view-board"></section>
+    <section class="view" id="view-done"></section>
+    <section class="view" id="view-mine"></section>
+    <section class="view" id="view-family"></section>
+  </main>
+
+  <button class="fab secondary" id="fabPost">＋ Post a job</button>
+  <button class="fab" id="fabSelfReport">🙋 I did this!</button>
+
+  <nav class="dock">
+    <button data-view="board" class="active"><span class="ico">🧹</span>Board<span class="bubble" id="badgeBoard"></span></button>
+    <button data-view="done"><span class="ico">🏁</span>Done</button>
+    <button data-view="mine"><span class="ico">💰</span>My stuff</button>
+    <button data-view="family"><span class="ico">🏠</span>Family<span class="bubble" id="badgeFamily"></span></button>
+  </nav>
+
+  <div id="modalRoot"></div>
+  <div id="toast"></div>
+
+  <script src="/app.js"></script>
+</body>
+</html>

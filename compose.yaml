@@ -1,0 +1,37 @@
+services:
+  app:
+    build: .
+    restart: unless-stopped
+    ports:
+      # Only this computer can reach it: there is no sign-in yet.
+      - "127.0.0.1:3000:3000"
+    environment:
+      APP_URL: ${APP_URL:-http://localhost:3000}
+      TEMP_IDENTITY_EMAIL: ${TEMP_IDENTITY_EMAIL:-parent@example.com}
+      CURRENCY_SYMBOL: ${CURRENCY_SYMBOL:-$$}
+      APP_TIMEZONE: ${APP_TIMEZONE:-America/New_York}
+      DATABASE_URL: postgres://choreboard:${POSTGRES_PASSWORD:-choreboard}@db:5432/choreboard
+    volumes:
+      - appdata:/data
+    depends_on:
+      db:
+        condition: service_healthy
+
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: choreboard
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-choreboard}
+      POSTGRES_DB: choreboard
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U choreboard"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  appdata:
+  pgdata:
