@@ -6,6 +6,9 @@
 
 const express = require('express');
 const accounts = require('../accounts');
+const oidc = require('../oidc');
+const { localSignIn, oidcSettings } = require('../config');
+const { query } = require('../db');
 const route = require('../route');
 const { startSession, sessionUser, endSession } = require('../sessions');
 const { findMembershipByUser } = require('../db');
@@ -18,17 +21,62 @@ const signsIn = (action, status = 200) => route(async (req, res) => {
   res.status(status).json({ ok: true });
 });
 
+/** The signed-in account, who must exist; a response is sent otherwise. */
+const needUser = (handler) => route(async (req, res) => {
+  const userId = await sessionUser(req, res);
+  if (!userId) return res.status(401).json({ error: 'Please sign in' });
+  await handler(req, res, userId);
+});
+
 router.get('/state', route(async (req, res) => {
   const userId = await sessionUser(req, res);
-  res.json({
+  const provider = oidcSettings();
+  const state = {
     signedIn: Boolean(userId),
     hasHousehold: Boolean(userId && await findMembershipByUser(userId)),
-    canCreateHousehold: await accounts.canCreateHousehold(),
-  });
+    local: localSignIn(),
+    oidc: provider ? { name: provider.name } : null,
+    canCreateHousehold: false,
+  };
+  if (userId) {
+    const method = await accounts.methodOf(userId);
+    state.canCreateHousehold = await accounts.canCreateHousehold(method);
+    state.connected = {
+      oidc: method === 'oidc',
+      password: (await query('SELECT has_password FROM users WHERE id = $1', [userId])).rows[0].has_password,
+    };
+  } else {
+    state.canCreateHousehold = state.local && await accounts.canCreateHousehold('local');
+  }
+  res.json(state);
 }));
 
 router.post('/signup', signsIn(accounts.signUp, 201));
 router.post('/login', signsIn(accounts.signIn));
+// Single sign-on. `connect` adds the provider to the account that is signed in now.
+router.post('/oidc/start', route(async (req, res) => {
+  if (!oidcSettings()) return res.status(404).json({ error: 'Single sign-on is not set up here' });
+  const userId = req.body?.connect ? await sessionUser(req, res) : null;
+  if (req.body?.connect && !userId) return res.status(401).json({ error: 'Please sign in' });
+  res.json({ url: await oidc.start(res, userId) });
+}));
+router.get('/oidc/callback', route(async (req, res) => {
+  res.redirect(303, await oidc.finish(req, res));
+}));
+
+router.post('/household', needUser(async (req, res, userId) => {
+  await accounts.createHouseholdFor(userId, req.body || {});
+  res.status(201).json({ ok: true });
+}));
+router.post('/invite/join', needUser(async (req, res, userId) => {
+  await accounts.joinWithInvite(userId, req.body || {});
+  res.status(201).json({ ok: true });
+}));
+router.post('/password', needUser(async (req, res, userId) => {
+  await accounts.addPassword(userId, req.body || {});
+  res.json({ ok: true });
+}));
+
 router.post('/logout', route(async (req, res) => {
   await endSession(req, res);
   res.json({ ok: true });

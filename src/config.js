@@ -32,4 +32,29 @@ function isPrivateHost(host) {
 
 const PRIVATE_ADDRESS = isPrivateHost(new URL(APP_URL).hostname);
 
-module.exports = { PORT, APP_URL, PRIVATE_ADDRESS, isPrivateHost, householdCreation };
+// Sign-in methods. Read when used, so they can change under test.
+const localSignIn = () => !/^(0|false|no|off)$/i.test((process.env.LOCAL_SIGN_IN || '').trim());
+
+/** The single sign-on provider, or null when none is set up. */
+function oidcSettings() {
+  const env = (name) => (process.env[name] || '').trim();
+  if (!env('OIDC_ISSUER')) return null;
+  const issuer = env('OIDC_ISSUER');
+  return {
+    issuer,
+    clientId: env('OIDC_CLIENT_ID'),
+    clientSecret: env('OIDC_CLIENT_SECRET'),
+    name: env('OIDC_NAME') || (/(^|\/\/)accounts\.google\.com/.test(issuer) ? 'Google' : 'single sign-on'),
+  };
+}
+
+/** A message about unusable sign-in settings, or null. Checked at start-up. */
+function signInProblem() {
+  const oidc = oidcSettings();
+  if (oidc && (!oidc.clientId || !oidc.clientSecret)) return 'OIDC_ISSUER is set but OIDC_CLIENT_ID or OIDC_CLIENT_SECRET is missing';
+  if (oidc && !/^https?:\/\//.test(oidc.issuer)) return 'OIDC_ISSUER must be a web address';
+  if (!oidc && !localSignIn()) return 'LOCAL_SIGN_IN is off and no OIDC provider is set up, so nobody could sign in';
+  return null;
+}
+
+module.exports = { PORT, APP_URL, PRIVATE_ADDRESS, isPrivateHost, householdCreation, localSignIn, oidcSettings, signInProblem };

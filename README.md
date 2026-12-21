@@ -38,6 +38,32 @@ If the owner forgets their password, run this on the server:
 docker compose exec app node scripts/reset-password.js
 ```
 
+## Single sign-on (optional)
+
+An instance can offer one OpenID Connect provider (Google, Authelia, Keycloak,
+Authentik and so on) next to, or instead of, email and password.
+
+1. At the provider, register a web application with the redirect address
+   `<APP_URL>/api/auth/oidc/callback` and the scopes `openid email profile`.
+2. Set `OIDC_ISSUER`, `OIDC_CLIENT_ID` and `OIDC_CLIENT_SECRET`
+   (and `OIDC_NAME` for the button label).
+
+With Google the issuer is `https://accounts.google.com`. Create the OAuth
+client in Google Cloud Console and set the consent screen to **In
+production**: while it says "Testing" only listed test users can sign in. An
+app asking only for `openid email profile` needs no Google review, and
+Google's 100-user limit applies only to apps asking for sensitive scopes.
+
+How accounts work: a person is identified by the provider's account id, never
+by email. A new person signs in, then creates a household (if the instance
+allows it) or joins with an invite link. Someone who already has a password
+account connects the provider from **Profile, Sign-in methods** while signed
+in; the same page lets a single sign-on account add a password. Signing in with
+a provider whose email matches an existing account does **not** join them; it
+is refused until they connect it themselves. Connect before turning
+`LOCAL_SIGN_IN` off. Accounts that sign in but never join a household are
+removed after a week.
+
 ## Test
 
 The tests need a PostgreSQL they can create databases in. They default to
@@ -56,7 +82,10 @@ npm test
 | `PORT` | `3000` | Port the server listens on |
 | `DATABASE_URL` | none (set by Compose) | PostgreSQL connection; the user needs `CREATEROLE` or superuser |
 | `DATA_DIR` | `./data` (`/data` in Docker) | Uploaded media |
-| `HOUSEHOLD_CREATION` | `closed` | `closed`: only the first household. `open`: anyone can add one, on a private address only (a public one will need OIDC sign-in, not built yet) |
+| `HOUSEHOLD_CREATION` | `closed` | `closed`: only the first household. `open`: anyone can add one. On a public address only single-sign-on accounts can; password accounts need a private one |
+| `LOCAL_SIGN_IN` | `true` | `false`: only single sign-on (needs the `OIDC_*` settings) |
+| `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` | none | One OpenID Connect provider; all three or none |
+| `OIDC_NAME` | Google or "single sign-on" | Label on the sign-in button |
 
 The household owner sets the currency symbol and time zone in the app, under
 their profile. The time zone decides when a day ends for habit streaks.

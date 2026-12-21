@@ -6,7 +6,7 @@
 
 'use strict';
 
-const { APP_URL, householdCreation, PRIVATE_ADDRESS } = require('./config');
+const { APP_URL, householdCreation, PRIVATE_ADDRESS, localSignIn } = require('./config');
 const { query, transaction, createHousehold, createAccountMember, lockHouseholdCreation } = require('./db');
 const { hashPassword, verifyPassword, validPassword, MIN_LENGTH } = require('./password');
 const { newToken, hashToken } = require('./tokens');
@@ -47,6 +47,11 @@ async function newAccount({ name, email, password } = {}) {
   return account;
 }
 
+/** Password features, when the instance has turned them off. */
+function needLocal() {
+  if (!localSignIn()) throw new Refused(403, 'Signing in with a password is turned off here');
+}
+
 async function assertEmailFree(client, email) {
   const { rows } = await client.query('SELECT 1 FROM users WHERE email = $1', [email]);
   if (rows[0]) throw new Refused(409, 'That email already has an account. Sign in instead.');
@@ -54,34 +59,67 @@ async function assertEmailFree(client, email) {
 
 // ─── Creating a household ────────────────────────────────────────────────────
 
+/** How an account signs in, for the rules below: single sign-on or password. */
+async function methodOf(userId) {
+  const { rows } = await query('SELECT 1 FROM identities WHERE user_id = $1 LIMIT 1', [userId]);
+  return rows[0] ? 'oidc' : 'local';
+}
+
 /**
- * Whether a new household may be made with a local account. The first one
- * always may. After that the instance must be open AND private: open sign-up
- * on a public address is for OIDC accounts only.
+ * Whether a new household may be made. The first one always may. After that
+ * the instance must be open, and a password account additionally needs a
+ * private address: open sign-up on a public address is for single sign-on only.
  */
-async function canCreateHousehold(client = { query }) {
-  if (householdCreation() === 'open' && PRIVATE_ADDRESS) return true;
+async function canCreateHousehold(method = 'local', client = { query }) {
+  if (householdCreation() === 'open' && (method === 'oidc' || PRIVATE_ADDRESS)) return true;
   const { rows } = await client.query('SELECT 1 FROM households LIMIT 1');
   return !rows[0];
 }
 
-async function signUp(body = {}) {
-  if (!await canCreateHousehold()) throw new Refused(403, 'New households cannot be created here. Ask for an invite link.');
-  const account = await newAccount(body);
-  const householdName = cleanName(body.householdName) || 'My household';
+const NO_NEW_HOUSEHOLDS = 'New households cannot be created here. Ask for an invite link.';
+
+function householdFields(body) {
   const currency = body.currency === undefined ? '$' : cleanCurrency(body.currency);
   if (!currency) throw new Refused(400, 'Currency must be 1 to 5 characters, such as $ or CHF');
+  return { name: cleanName(body.householdName) || 'My household', currency, timeZone: cleanTimeZone(body.timeZone) };
+}
+
+async function signUp(body = {}) {
+  needLocal();
+  if (!await canCreateHousehold('local')) throw new Refused(403, NO_NEW_HOUSEHOLDS);
+  const account = await newAccount(body);
+  const fields = householdFields(body);
 
   return transaction(async (client) => {
     await lockHouseholdCreation(client);
-    if (!await canCreateHousehold(client)) throw new Refused(403, 'New households cannot be created here. Ask for an invite link.');
+    if (!await canCreateHousehold('local', client)) throw new Refused(403, NO_NEW_HOUSEHOLDS);
     await assertEmailFree(client, account.email);
     const made = await createHousehold(client, {
-      name: householdName, currency, timeZone: cleanTimeZone(body.timeZone),
-      ownerEmail: account.email, ownerName: account.name, passwordHash: account.passwordHash,
+      ...fields, ownerEmail: account.email, ownerName: account.name, passwordHash: account.passwordHash,
     });
     return made.userId;
   });
+}
+
+/** A signed-in account with no household makes one. */
+async function createHouseholdFor(userId, body = {}) {
+  const name = cleanName(body.name);
+  if (!name) throw new Refused(400, 'Your name is required');
+  const fields = householdFields(body);
+  await assertNoHousehold({ query }, userId);
+  const method = await methodOf(userId);
+  if (!await canCreateHousehold(method)) throw new Refused(403, NO_NEW_HOUSEHOLDS);
+  await transaction(async (client) => {
+    await lockHouseholdCreation(client);
+    await assertNoHousehold(client, userId);
+    if (!await canCreateHousehold(method, client)) throw new Refused(403, NO_NEW_HOUSEHOLDS);
+    await createHousehold(client, { ...fields, userId, ownerName: name });
+  });
+}
+
+async function assertNoHousehold(client, userId) {
+  const { rows } = await client.query('SELECT 1 FROM memberships WHERE user_id = $1', [userId]);
+  if (rows[0]) throw new Refused(409, 'You already belong to a household');
 }
 
 // ─── Signing in ──────────────────────────────────────────────────────────────
@@ -111,6 +149,7 @@ async function claimAttempt(key) {
 }
 
 async function signIn({ email, password } = {}) {
+  needLocal();
   const address = cleanEmail(email);
   if (!address) throw new Refused(401, 'Wrong email or password');
   await claimAttempt(address);
@@ -158,6 +197,7 @@ async function describeInvite(token) {
 }
 
 async function acceptInvite(body = {}) {
+  needLocal();
   await findInvite({ query }, body.token); // do not hash passwords for dead links
   const account = await newAccount(body);
   return transaction(async (client) => {
@@ -167,6 +207,28 @@ async function acceptInvite(body = {}) {
     await client.query('DELETE FROM invites WHERE token_hash = $1', [hashToken(body.token)]);
     return member.user_id;
   });
+}
+
+/** A signed-in account with no household joins through an invite link. */
+async function joinWithInvite(userId, { token, name } = {}) {
+  const memberName = cleanName(name);
+  if (!memberName) throw new Refused(400, 'Your name is required');
+  await findInvite({ query }, token);
+  await transaction(async (client) => {
+    const invite = await findInvite(client, token, 'FOR UPDATE OF i');
+    await assertNoHousehold(client, userId);
+    await createAccountMember(client, { householdId: invite.household_id, userId, name: memberName, role: invite.role });
+    await client.query('DELETE FROM invites WHERE token_hash = $1', [hashToken(token)]);
+  });
+}
+
+/** Give a signed-in single-sign-on account a password too. */
+async function addPassword(userId, { password } = {}) {
+  needLocal();
+  if (!validPassword(password)) throw new Refused(400, `Use a password of at least ${MIN_LENGTH} characters`);
+  const passwordHash = await hashPassword(password);
+  const { rowCount } = await query('UPDATE users SET password_hash = $2 WHERE id = $1 AND password_hash IS NULL', [userId, passwordHash]);
+  if (!rowCount) throw new Refused(409, 'This account already has a password');
 }
 
 // ─── Password reset links ────────────────────────────────────────────────────
@@ -190,21 +252,24 @@ async function issueReset(userId, createdBy) {
 }
 
 async function createReset(householdId, actor, memberId) {
+  needLocal();
   const { rows } = await query(
-    'SELECT id, user_id, role, is_owner FROM memberships WHERE household_id = $1 AND id = $2',
+    `SELECT m.id, m.user_id, m.role, m.is_owner, u.has_password
+       FROM memberships m LEFT JOIN users u ON u.id = m.user_id WHERE m.household_id = $1 AND m.id = $2`,
     [householdId, memberId]);
   const target = rows[0];
   if (!target) throw new Refused(404, 'No such member');
   if (!mayReset(actor, target)) throw new Refused(403, 'You cannot reset this password');
-  if (!target.user_id) throw new Refused(400, 'This person does not sign in with a password');
+  if (!target.has_password) throw new Refused(400, 'This person does not sign in with a password');
   return issueReset(target.user_id, actor.id);
 }
 
 /** For the server command: a reset link for a household owner. */
 async function createOwnerReset(email) {
+  needLocal();
   const { rows } = await query(
     `SELECT u.id, u.email FROM users u JOIN memberships m ON m.user_id = u.id
-      WHERE m.is_owner AND ($1::text IS NULL OR u.email = $1) ORDER BY u.email`,
+      WHERE m.is_owner AND u.has_password AND ($1::text IS NULL OR u.email = $1) ORDER BY u.email`,
     [email ? String(email).trim().toLowerCase() : null]);
   if (rows.length !== 1) return { owners: rows.map((r) => r.email) };
   return { email: rows[0].email, ...await issueReset(rows[0].id, null) };
@@ -229,9 +294,13 @@ async function findReset(client, token, lock = '') {
   return reset;
 }
 
-const describeReset = async (token) => ({ email: (await findReset({ query }, token)).email });
+const describeReset = async (token) => {
+  needLocal();
+  return { email: (await findReset({ query }, token)).email };
+};
 
 async function resetPassword({ token, password } = {}) {
+  needLocal();
   await findReset({ query }, token);
   if (!validPassword(password)) throw new Refused(400, `Use a password of at least ${MIN_LENGTH} characters`);
   const passwordHash = await hashPassword(password);
@@ -246,7 +315,7 @@ async function resetPassword({ token, password } = {}) {
 }
 
 module.exports = {
-  Refused, canCreateHousehold, signUp, signIn,
-  createInvite, describeInvite, acceptInvite,
+  Refused, canCreateHousehold, methodOf, signUp, signIn, createHouseholdFor, addPassword,
+  createInvite, describeInvite, acceptInvite, joinWithInvite,
   createReset, createOwnerReset, describeReset, resetPassword,
 };

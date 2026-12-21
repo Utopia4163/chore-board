@@ -772,3 +772,4 @@ body.signed-out .avatar-chip, body.signed-out .dock, body.signed-out .fab { disp
 .signin p { margin-bottom: 12px; }
 .signin .btn { width: 100%; margin-top: 8px; }
 .signin .error { color: var(--coral); font-weight: 800; min-height: 1.4em; }
+.signin .or { text-align: center; margin: 14px 0 4px; color: var(--ink-soft); font-weight: 800; }

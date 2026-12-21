@@ -4,7 +4,12 @@
 
 'use strict';
 
-const { PORT, APP_URL } = require('./src/config');
+const { PORT, APP_URL, signInProblem } = require('./src/config');
+
+if (signInProblem()) {
+  console.error(`[startup] FATAL: ${signInProblem()}`);
+  process.exit(1);
+}
 
 process.on('uncaughtException', (err) => {
   console.error('[startup] UNCAUGHT EXCEPTION:', err);

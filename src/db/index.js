@@ -102,25 +102,26 @@ async function findMembershipByUser(userId) {
 const lockHouseholdCreation = (client) => client.query('SELECT pg_advisory_xact_lock($1, 0)', [LOCK_BOOTSTRAP]);
 
 /** Create a household with its owner. Settings must already be validated. */
-async function createHousehold(client, { name, ownerEmail, ownerName, passwordHash = null, currency = '$', timeZone = null }) {
+async function createHousehold(client, { name, ownerEmail, ownerName, passwordHash = null, userId = null, currency = '$', timeZone = null }) {
   const household = (await client.query(
     'INSERT INTO households (name, currency, time_zone, created_at) VALUES ($1, $2, $3, $4) RETURNING id',
     [name, currency, timeZone, Date.now()])).rows[0];
   const member = await createAccountMember(client, {
-    householdId: household.id, email: ownerEmail, name: ownerName, passwordHash, role: 'parent', isOwner: true,
+    householdId: household.id, userId, email: ownerEmail, name: ownerName, passwordHash, role: 'parent', isOwner: true,
   });
   return { householdId: household.id, memberId: member.id, userId: member.user_id };
 }
 
-async function createAccountMember(client, { householdId, email, name, role, passwordHash = null, isOwner = false }) {
+/** A member for an existing account, or for a new one made from email and password hash. */
+async function createAccountMember(client, { householdId, userId = null, email, name, role, passwordHash = null, isOwner = false }) {
   const at = Date.now();
-  const user = (await client.query(
+  const id = userId || (await client.query(
     'INSERT INTO users (email, password_hash, created_at) VALUES ($1, $2, $3) RETURNING id',
-    [email, passwordHash, at])).rows[0];
+    [email, passwordHash, at])).rows[0].id;
   return (await client.query(
     `INSERT INTO memberships (household_id, user_id, name, role, is_owner, created_at)
      VALUES ($1, $2, $3, $4, $5, $6) RETURNING id, household_id, user_id`,
-    [householdId, user.id, name, role, isOwner, at])).rows[0];
+    [householdId, id, name, role, isOwner, at])).rows[0];
 }
 
 async function householdForShareToken(token) {
