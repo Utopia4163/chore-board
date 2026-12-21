@@ -23,7 +23,7 @@ const express = require('express');
 const path = require('path');
 const { householdForShareToken } = require('../db');
 const { handle } = require('../handle');
-const { mediaPath } = require('../media');
+const { sendMedia } = require('../media');
 const { APP_URL } = require('../config');
 
 
@@ -63,9 +63,9 @@ router.get(`/media/:token(${TOKEN_PATTERN})/:mid(\\d+)`, handle(async (req, res,
   const m = chore && await db.getChoreMedia(req.params.mid);
   // Proof shots are family-only — the public token never reaches them.
   if (!m || m.chore_id !== chore.id || m.role === 'proof') return res.status(404).end();
-  res.set('Cache-Control', 'public, max-age=3600');
   res.set('X-Robots-Tag', 'noindex');
-  res.sendFile(mediaPath(m.filename), { headers: { 'Content-Type': m.mime } });
+  const householdId = await shared.household(req);
+  res.later((real) => sendMedia(req, real, householdId, m.filename, { mime: m.mime, cache: 'public, max-age=3600' }));
 }, shared));
 
 router.get(`/:token(${TOKEN_PATTERN})`, handle(async (req, res, db) => {

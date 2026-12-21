@@ -57,4 +57,33 @@ function signInProblem() {
   return null;
 }
 
-module.exports = { PORT, APP_URL, PRIVATE_ADDRESS, isPrivateHost, householdCreation, localSignIn, oidcSettings, signInProblem };
+/** Where media lives and how much of it a household may keep. Read when used, so it can change under test. */
+function mediaSettings() {
+  const env = (name) => (process.env[name] || '').trim();
+  const whole = (name, fallback) => {
+    const n = Number(env(name) === '' ? fallback : env(name));
+    return Number.isFinite(n) && n >= 0 ? Math.floor(n) : fallback;
+  };
+  return {
+    driver: env('MEDIA_DRIVER').toLowerCase() === 's3' ? 's3' : 'local',
+    quotaBytes: whole('MEDIA_QUOTA_MB', 500) * 1024 * 1024,   // per household; 0 = unlimited
+    maxHouseholds: whole('MAX_HOUSEHOLDS', 0),               // 0 = unlimited
+    s3: {
+      bucket: env('S3_BUCKET'), endpoint: env('S3_ENDPOINT'), region: env('S3_REGION') || 'auto',
+      accessKeyId: env('S3_ACCESS_KEY_ID'), secretAccessKey: env('S3_SECRET_ACCESS_KEY'),
+      pathStyle: !/^(0|false|no|off)$/i.test(env('S3_PATH_STYLE')),
+    },
+  };
+}
+
+/** A message about unusable media settings, or null. Checked at start-up. */
+function mediaProblem() {
+  const { driver, s3 } = mediaSettings();
+  if (driver === 's3' && !(s3.bucket && s3.accessKeyId && s3.secretAccessKey)) {
+    return 'MEDIA_DRIVER is s3 but S3_BUCKET, S3_ACCESS_KEY_ID or S3_SECRET_ACCESS_KEY is missing';
+  }
+  if (s3.endpoint && !/^https?:\/\//.test(s3.endpoint)) return 'S3_ENDPOINT must be a web address';
+  return null;
+}
+
+module.exports = { mediaSettings, mediaProblem, PORT, APP_URL, PRIVATE_ADDRESS, isPrivateHost, householdCreation, localSignIn, oidcSettings, signInProblem };

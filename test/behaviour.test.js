@@ -25,7 +25,7 @@ const act = (who, id, step, body = {}) => t.as(who, 'POST', `/api/chores/${id}/$
 const me = async (who) => ok(await t.as(who, 'GET', '/api/me'));
 const PNG = Buffer.from('89504e470d0a1a0a', 'hex');
 const upload = (who, id, kind) => t.as(who, 'POST', `/api/chores/${id}/${kind}`, PNG, { 'content-type': 'image/png' });
-const files = () => (fs.existsSync(t.mediaDir) ? fs.readdirSync(t.mediaDir) : []);
+const files = () => t.mediaFiles();
 
 test.before(async () => {
   t = await startApp();

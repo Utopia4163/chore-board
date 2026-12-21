@@ -45,11 +45,11 @@
 
 const express = require('express');
 const crypto = require('crypto');
-const fs = require('fs');
 const path = require('path');
 const { handle } = require('../handle');
 const { requireParent } = require('../auth');
-const { MEDIA_DIR, mediaPath, unlinkMedia } = require('../media');
+const { putMedia, copyMedia, unlinkMedia, sendMedia } = require('../media');
+const { mediaSettings } = require('../config');
 
 const router = express.Router();
 
@@ -209,7 +209,7 @@ router.delete('/:id', requireParent, handle(async (req, res, db, after) => {
   const chore = await loadChore(req, res, db);
   if (!chore) return;
   const files = await db.deleteChore(chore.id);
-  after.commit(() => files.forEach(unlinkMedia));
+  after.commit(() => files.forEach((f) => unlinkMedia(req.householdId, f)));
   res.json({ ok: true });
 }));
 
@@ -235,10 +235,13 @@ async function storeUpload(req, res, db, after, chore, role) {
   if ((await db.listChoreMedia(chore.id, role)).length >= MAX_ATTACHMENTS) {
     return res.status(400).json({ error: `Max ${MAX_ATTACHMENTS} ${role === 'proof' ? 'proof shots' : 'attachments'} per job` });
   }
+  const quota = mediaSettings().quotaBytes;
+  if (quota && await db.mediaBytes() + req.body.length > quota) {
+    return res.status(413).json({ error: `This household’s photo and video space is full (${Math.round(quota / 1048576)} MB). Delete some attachments first.`, code: 'quota' });
+  }
   const filename = `${crypto.randomUUID()}.${ext}`;
-  fs.mkdirSync(MEDIA_DIR, { recursive: true });
-  fs.writeFileSync(mediaPath(filename), req.body);
-  after.rollback(() => unlinkMedia(filename));
+  await putMedia(req.householdId, filename, req.body, mime);
+  after.rollback(() => unlinkMedia(req.householdId, filename));
   res.status(201).json({ media: await db.addChoreMedia({ choreId: chore.id, role, kind, mime, filename, size: req.body.length }) });
 }
 
@@ -265,7 +268,7 @@ router.get('/:id/media/:mid', handle(async (req, res, db, after) => {
   const m = await db.getChoreMedia(req.params.mid);
   if (!m || m.chore_id !== Number(req.params.id)) return res.status(404).json({ error: 'No such media' });
   res.set('Cache-Control', 'private, max-age=31536000, immutable');
-  res.sendFile(mediaPath(m.filename), { headers: { 'Content-Type': m.mime } });
+  res.later((real) => sendMedia(req, real, req.householdId, m.filename, { mime: m.mime, cache: 'private, max-age=31536000, immutable' }));
 }));
 
 // Parents can remove anything; the claimer can remove their own proof shots
@@ -280,7 +283,7 @@ router.delete('/:id/media/:mid', handle(async (req, res, db, after) => {
     if (!ownProof) return res.status(403).json({ error: 'Parents only' });
   }
   await db.deleteChoreMedia(m.id);
-  after.commit(() => unlinkMedia(m.filename));
+  after.commit(() => unlinkMedia(req.householdId, m.filename));
   res.json({ ok: true });
 }));
 
@@ -309,7 +312,7 @@ router.post('/:id/unclaim', handle(async (req, res, db, after) => {
   // Back on the board = a fresh start: the previous claimer's proof goes and
   // the checklist unticks.
   const proof = await db.deleteChoreProof(chore.id);
-  after.commit(() => proof.forEach(unlinkMedia));
+  after.commit(() => proof.forEach((f) => unlinkMedia(req.householdId, f)));
   const steps = parseChecklist(chore);
   res.json({ chore: await db.setChoreStatus(chore.id, {
     status: 'open', claimed_by: null, claimed_at: null, review_note: null,
@@ -430,10 +433,12 @@ router.post('/:id/repost', requireParent, handle(async (req, res, db, after) => 
   // files so each chore owns its own.
   for (const m of await db.listChoreMedia(chore.id, 'post')) {
     const filename = `${crypto.randomUUID()}${path.extname(m.filename)}`;
+    const quota = mediaSettings().quotaBytes;
+    if (quota && await db.mediaBytes() + m.size > quota) continue; // no room: repost without it
     try {
-      fs.copyFileSync(mediaPath(m.filename), mediaPath(filename));
+      await copyMedia(req.householdId, m.filename, filename);
     } catch { continue; /* missing file — repost the job without that attachment */ }
-    after.rollback(() => unlinkMedia(filename));
+    after.rollback(() => unlinkMedia(req.householdId, filename));
     await db.addChoreMedia({ choreId: copy.id, kind: m.kind, mime: m.mime, filename, size: m.size });
   }
   res.status(201).json({ chore: await db.getChore(copy.id) });

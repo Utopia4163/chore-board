@@ -5,6 +5,7 @@ const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
 const { Client } = require('pg');
+const { startFakeS3 } = require('./fake-s3');
 
 const ADMIN_URL = process.env.TEST_DATABASE_URL || 'postgres://choreboard:choreboard@127.0.0.1:5432/choreboard';
 
@@ -15,7 +16,16 @@ async function admin(sql) {
 }
 
 /** Start the app on a fresh database and data directory; returns helpers to drive it over HTTP. */
-async function startApp({ appUrl = 'https://chores.example.test/' } = {}) {
+async function startApp({ appUrl = 'https://chores.example.test/', env = {} } = {}) {
+  Object.assign(process.env, env);
+  // TEST_MEDIA_DRIVER=s3 runs the whole suite against a fake S3 server instead of the disk.
+  let s3;
+  if (process.env.TEST_MEDIA_DRIVER === 's3') {
+    s3 = await startFakeS3();
+    Object.assign(process.env, {
+      MEDIA_DRIVER: 's3', S3_ENDPOINT: s3.endpoint, S3_BUCKET: 'media', S3_ACCESS_KEY_ID: 'test', S3_SECRET_ACCESS_KEY: 'test',
+    });
+  }
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'chore-board-test-'));
   process.env.DATA_DIR = dataDir;
   process.env.APP_URL = appUrl;
@@ -82,9 +92,19 @@ async function startApp({ appUrl = 'https://chores.example.test/' } = {}) {
     await db.close();
     await admin(`DROP DATABASE ${database} WITH (FORCE)`);
     fs.rmSync(dataDir, { recursive: true, force: true });
+    for (const key of Object.keys(env)) delete process.env[key];
+    await s3?.stop();
   }
 
-  return { as, stop, db, membership, base, dataDir, mediaDir: path.join(dataDir, 'media') };
+  /** Every stored media file as "<household>/<file>", whichever driver is in use. */
+  const mediaFiles = () => {
+    if (s3) return s3.keys('media');
+    const dir = path.join(dataDir, 'media');
+    if (!fs.existsSync(dir)) return [];
+    return fs.readdirSync(dir, { recursive: true }).filter((f) => fs.statSync(path.join(dir, f)).isFile());
+  };
+
+  return { as, stop, db, membership, base, dataDir, mediaFiles };
 }
 
 module.exports = { startApp };

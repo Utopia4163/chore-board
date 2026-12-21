@@ -4,10 +4,10 @@
 
 'use strict';
 
-const { PORT, APP_URL, signInProblem } = require('./src/config');
+const { PORT, APP_URL, signInProblem, mediaProblem } = require('./src/config');
 
-if (signInProblem()) {
-  console.error(`[startup] FATAL: ${signInProblem()}`);
+if (signInProblem() || mediaProblem()) {
+  console.error(`[startup] FATAL: ${signInProblem() || mediaProblem()}`);
   process.exit(1);
 }
 

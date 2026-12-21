@@ -6,9 +6,9 @@
 
 'use strict';
 
-const { APP_URL, householdCreation, PRIVATE_ADDRESS, localSignIn } = require('./config');
+const { APP_URL, householdCreation, PRIVATE_ADDRESS, localSignIn, mediaSettings } = require('./config');
 const { query, transaction, inHousehold, lockHousehold, createHousehold, createAccountMember, lockHouseholdCreation } = require('./db');
-const { unlinkMedia } = require('./media');
+const { unlinkMedia, dropHouseholdMedia } = require('./media');
 const { hashPassword, verifyPassword, validPassword, MIN_LENGTH } = require('./password');
 const { newToken, hashToken } = require('./tokens');
 const { cleanCurrency, cleanTimeZone } = require('./household');
@@ -72,6 +72,8 @@ async function methodOf(userId) {
  * private address: open sign-up on a public address is for single sign-on only.
  */
 async function canCreateHousehold(method = 'local', client = { query }) {
+  const { maxHouseholds } = mediaSettings();
+  if (maxHouseholds && Number((await client.query('SELECT COUNT(*) AS n FROM households')).rows[0].n) >= maxHouseholds) return false;
   if (householdCreation() === 'open' && (method === 'oidc' || PRIVATE_ADDRESS)) return true;
   const { rows } = await client.query('SELECT 1 FROM households LIMIT 1');
   return !rows[0];
@@ -374,7 +376,7 @@ async function removeMemberAccess(householdId, memberId) {
 async function removeMember(householdId, actorId, memberId, { former = false } = {}) {
   const files = await inHousehold(householdId, { lock: true }, (db) => db.removeMember(memberId, { former, decidedBy: actorId }));
   await removeMemberAccess(householdId, memberId);
-  files.forEach(unlinkMedia);
+  files.forEach((f) => unlinkMedia(householdId, f));
 }
 
 /**
@@ -402,7 +404,7 @@ async function deleteHousehold(householdId, userId, { password, confirm } = {}) 
     await client.query('DELETE FROM households WHERE id = $1', [householdId]);
     return media.map((m) => m.filename);
   });
-  files.forEach(unlinkMedia);
+  await dropHouseholdMedia(householdId, files);
 }
 
 module.exports = {

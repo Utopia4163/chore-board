@@ -17,7 +17,9 @@ function recorder() {
   for (const name of ['status', 'set', 'json', 'send', 'sendFile', 'end']) {
     res[name] = (...args) => { calls.push([name, args]); return res; };
   }
-  res.replay = (real) => { for (const [name, args] of calls) real[name](...args); };
+  // Run once the transaction has committed, with the real response (for streaming a file).
+  res.later = (fn) => { calls.push(['later', [fn]]); return res; };
+  res.replay = (real) => { for (const [name, args] of calls) (name === 'later' ? args[0](real) : real[name](...args)); };
   return res;
 }
 

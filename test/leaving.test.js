@@ -4,7 +4,6 @@
 
 const test = require('node:test');
 const assert = require('node:assert');
-const fs = require('fs');
 const { startApp } = require('./helpers');
 
 let t;
@@ -133,8 +132,7 @@ test('removal puts finished and in-progress work back, declines requests, and dr
     cookie: (await kay.post('/api/auth/login', { email: 'kay@x.test', password: PASSWORD })).headers.getSetCookie()[0].split(';')[0],
     'content-type': 'image/png', 'x-filename': 'p.png' });
   ok(upload, 201);
-  const files = fs.readdirSync(t.mediaDir);
-  assert.ok(files.length > 0);
+  assert.ok(t.mediaFiles().length > 0);
   ok(await kay.post(`/api/chores/${proofJob.id}/done`));
   const selfJob = ok(await kay.post('/api/chores', { selfReported: true, title: 'I did it', rewardType: 'points', rewardAmount: 2 }), 201).chore;
   // give Kay points to ask for a prize
@@ -147,7 +145,7 @@ test('removal puts finished and in-progress work back, declines requests, and dr
   assert.strictEqual(chores.find((c) => c.id === proofJob.id).status, 'open');
   assert.ok(!chores.some((c) => c.id === selfJob.id), 'an unreviewed self-report is dropped');
   assert.strictEqual(ok(await owner.get('/api/redemptions')).redemptions.find((r) => r.id === wish.id).status, 'declined');
-  assert.strictEqual(fs.readdirSync(t.mediaDir).length, 0, 'proof files are deleted');
+  assert.strictEqual(t.mediaFiles().length, 0, 'proof files are deleted');
   assert.strictEqual(chores.find((c) => c.id === earn.id).status, 'approved');
 });
 
@@ -214,14 +212,14 @@ test('deleting a household removes everything, files included, and nobody elseâ€
   const cookie = (await second.post('/api/auth/login', { email: 'lee@x.test', password: PASSWORD })).headers.getSetCookie()[0].split(';')[0];
   ok(await t.as(null, 'POST', `/api/chores/${job.id}/media`, png, { cookie, 'content-type': 'image/png', 'x-filename': 'a.png' }), 201);
   const { token } = ok(await second.post(`/api/chores/${job.id}/share`));
-  assert.ok(fs.readdirSync(t.mediaDir).length > 0);
+  assert.ok(t.mediaFiles().length > 0);
 
   assert.strictEqual((await owner.del('/api/household', { confirm: 'The Pats', password: PASSWORD })).status, 403); // not the owner
   assert.strictEqual((await second.del('/api/household', { confirm: 'The Pats', password: 'wrong wrong wrong' })).status, 403);
   assert.strictEqual((await second.del('/api/household', { confirm: 'the pats?', password: PASSWORD })).status, 400);
   ok(await second.del('/api/household', { confirm: 'The Pats', password: PASSWORD }));
 
-  assert.strictEqual(fs.readdirSync(t.mediaDir).length, 0);
+  assert.strictEqual(t.mediaFiles().length, 0);
   assert.strictEqual((await t.as(null, 'GET', `/share/${token}`)).status, 404);
   assert.strictEqual(ok(await second.get('/api/auth/state')).hasHousehold, false);
   for (const table of ['chores', 'chore_media', 'ledger', 'memberships', 'habits', 'redemptions', 'invites', 'pairings', 'member_pins']) {
