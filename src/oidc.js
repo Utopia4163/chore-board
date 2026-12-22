@@ -23,6 +23,15 @@ const library = () => (libraryPromise ||= import('openid-client'));
 
 let cached; // { key, config }
 
+/**
+ * How the client proves itself at the token endpoint. The standard header form
+ * percent-encodes characters such as "-" and ".", which Google does not decode
+ * (it answers invalid_client), so Google gets the secret in the request body.
+ */
+function clientAuth(client, issuer, secret) {
+  return issuer.hostname === 'accounts.google.com' ? client.ClientSecretPost(secret) : client.ClientSecretBasic(secret);
+}
+
 /** The provider's settings, found through its discovery document (remembered). */
 async function providerConfig() {
   const settings = oidcSettings();
@@ -33,7 +42,7 @@ async function providerConfig() {
   // A plain-http provider is only trusted on a private network.
   const insecure = issuer.protocol === 'http:' && isPrivateHost(issuer.hostname);
   const config = await client.discovery(issuer, settings.clientId, undefined,
-    client.ClientSecretBasic(settings.clientSecret), insecure ? { execute: [client.allowInsecureRequests] } : undefined);
+    clientAuth(client, issuer, settings.clientSecret), insecure ? { execute: [client.allowInsecureRequests] } : undefined);
   cached = { key, config };
   return config;
 }
@@ -131,4 +140,4 @@ async function userFor(issuer, claims) {
   return userId;
 }
 
-module.exports = { start, finish };
+module.exports = { start, finish, clientAuth };

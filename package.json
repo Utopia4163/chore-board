@@ -1,6 +1,6 @@
 {
   "name": "chore-board",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Chore Board — a family job board PWA: parents post household chores, kids claim them and earn money or redeemable points.",
   "main": "server.js",
   "scripts": {
