@@ -19,6 +19,7 @@ const SIGN_IN_ERRORS = {
   no_email: 'The provider did not share a verified email address, so an account could not be made.',
   email_taken: 'That email already has an account here. Sign in the way you did before, then connect this provider from your profile.',
   already_connected: 'That account is already connected to someone, or you already connected one.',
+  not_invited: 'This server is invite only. Open the invitation link you were sent, and use the email address it was sent to.',
   failed: 'Sign-in did not work. Please try again.',
 };
 
@@ -61,7 +62,7 @@ function showScreen(html) {
 const field = (label, name, type, extra = '') => `
   <div class="field"><label>${label}</label><input type="${type}" name="${name}" required ${extra}></div>`;
 const nameField = (value = '') => field('Your name', 'name', 'text', `maxlength="60" autocomplete="name" value="${esc(value)}"`);
-const emailField = () => field('Email', 'email', 'email', 'autocomplete="username"');
+const emailField = (value) => field('Email', 'email', 'email', `autocomplete="username"${value ? ` value="${esc(value)}" readonly` : ''}`);
 const newPasswordField = () =>
   field('Password (at least 10 characters)', 'password', 'password', 'minlength="10" maxlength="200" autocomplete="new-password"');
 
@@ -120,7 +121,7 @@ function showForm({ title, intro = '', fields, button, path, extra = {}, footer 
 async function goToProvider(connect = false) {
   localStorage.setItem(USED_PROVIDER, '1'); // so this device keeps offering it
   try {
-    const { url } = await api('/api/auth/oidc/start', { method: 'POST', body: { connect } });
+    const { url } = await api('/api/auth/oidc/start', { method: 'POST', body: { connect, permit: linkToken()?.token } });
     location.assign(url);
   } catch (err) {
     toast(err.message);
@@ -239,8 +240,9 @@ async function showLink({ kind, token }) {
 
 /** A household link from the operator: create the household here, with or without a sign-in first. */
 async function householdLinkScreen(token, state) {
+  let invitedEmail;
   try {
-    await api('/api/auth/household-link', { method: 'POST', body: { token } });
+    ({ email: invitedEmail } = await api('/api/auth/household-link', { method: 'POST', body: { token } }));
   } catch (err) {
     return showMessage(err.message, { label: 'Continue', run: restart });
   }
@@ -259,7 +261,7 @@ async function householdLinkScreen(token, state) {
     title: 'Create a household',
     intro: providerButton(state) + (state.oidc ? '<p class="or">or make an account with a password</p>' : ''),
     fields: field('Household name', 'householdName', 'text', 'maxlength="60" placeholder="The Smiths"')
-      + nameField() + emailField() + newPasswordField()
+      + nameField() + emailField(invitedEmail) + newPasswordField()
       + field('Currency symbol', 'currency', 'text', 'maxlength="5" value="$"'),
     button: 'Create household',
     path: '/api/auth/signup',

@@ -71,7 +71,7 @@ router.post('/oidc/start', route(async (req, res) => {
   if (!oidcSettings()) return res.status(404).json({ error: 'Single sign-on is not set up here' });
   const userId = req.body?.connect ? await sessionUser(req, res) : null;
   if (req.body?.connect && !userId) return res.status(401).json({ error: 'Please sign in' });
-  res.json({ url: await oidc.start(res, userId) });
+  res.json({ url: await oidc.start(res, userId, req.body?.permit) });
 }));
 router.get('/oidc/callback', route(async (req, res) => {
   res.redirect(303, await oidc.finish(req, res));

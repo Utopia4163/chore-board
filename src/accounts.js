@@ -6,7 +6,7 @@
 
 'use strict';
 
-const { APP_URL, householdCreation, PRIVATE_ADDRESS, localSignIn, mediaSettings } = require('./config');
+const { APP_URL, householdCreation, operatorEmails, PRIVATE_ADDRESS, localSignIn, mediaSettings } = require('./config');
 const { query, transaction, inHousehold, lockHousehold, createHousehold, createAccountMember, lockHouseholdCreation } = require('./db');
 const { unlinkMedia, dropHouseholdMedia } = require('./media');
 const { hashPassword, verifyPassword, validPassword, MIN_LENGTH } = require('./password');
@@ -72,13 +72,13 @@ async function methodOf(userId) {
  * the instance must be open, and a password account additionally needs a
  * private address: open sign-up on a public address is for single sign-on only.
  */
-async function canCreateHousehold(method = 'local', client = { query }, link = null) {
+async function canCreateHousehold(method = 'local', client = { query }, link = null, email = null) {
   const { maxHouseholds } = mediaSettings();
   const count = Number((await client.query('SELECT COUNT(*) AS n FROM households')).rows[0].n);
   if (maxHouseholds && count >= maxHouseholds) return false;
   if (count === 0) return true; // the first household is always allowed
   // In invite mode a single-use link from the operator is the permission, for either sign-in method.
-  if (householdCreation() === 'invite') return Boolean(link) && await linkUsable(client, link);
+  if (householdCreation() === 'invite') return Boolean(link) && await linkUsable(client, link, email);
   return householdCreation() === 'open' && (method === 'oidc' || PRIVATE_ADDRESS);
 }
 
@@ -92,9 +92,16 @@ function needPrivacy(body) {
 }
 
 const LINK_MS = 7 * 86400_000;
-const linkUsable = async (client, token) => Boolean((await client.query(
-  'SELECT 1 FROM household_links WHERE token_hash = $1 AND used_at IS NULL AND expires_at > $2',
-  [hashToken(String(token)), Date.now()])).rows[0]);
+// A link made for an e-mail address works for that address only. With no address
+// given (opening the link), only the token is checked.
+const liveLink = async (client, tokenHash) => (await client.query(
+  'SELECT email FROM household_links WHERE token_hash = $1 AND used_at IS NULL AND expires_at > $2',
+  [tokenHash, Date.now()])).rows[0];
+const forEmail = (link, email) => !link.email || !email || link.email === String(email).trim().toLowerCase();
+const linkUsable = async (client, token, email = null) => {
+  const link = await liveLink(client, hashToken(String(token)));
+  return Boolean(link) && forEmail(link, email);
+};
 
 /** Use up a household link inside the creating transaction (it rolls back with it). */
 async function claimLink(client, token) {
@@ -108,13 +115,14 @@ const noteLinkUse = (client, linkId, householdId) =>
 
 /** What a person is told when a household may not be made. */
 const noNewHouseholds = () => householdCreation() === 'invite'
-  ? 'A household link from the person who runs this server is needed to create a household, and this one is missing, used up or expired.'
+  ? 'A household link from the person who runs this server is needed to create a household, and this one is missing, used up, expired or for a different email address.'
   : NO_NEW_HOUSEHOLDS;
 
 /** Describe a household link for the page it opens (nothing secret). */
 async function describeLink(token) {
-  if (!await linkUsable({ query }, token)) throw new Refused(404, 'This household link has expired or was already used.');
-  return { ok: true };
+  const link = await liveLink({ query }, hashToken(String(token)));
+  if (!link) throw new Refused(404, 'This household link has expired or was already used.');
+  return { ok: true, email: link.email };
 }
 
 /** The link being used for this creation, if one is needed (not for the very first household). */
@@ -137,14 +145,15 @@ function householdFields(body) {
 async function signUp(body = {}) {
   needLocal();
   const link = body.householdLink || null;
-  if (!await canCreateHousehold('local', { query }, link)) throw new Refused(403, noNewHouseholds());
+  const email = String(body.email || '');
+  if (!await canCreateHousehold('local', { query }, link, email)) throw new Refused(403, noNewHouseholds());
   const page = needPrivacy(body);
   const account = await newAccount(body);
   const fields = householdFields(body);
 
   return transaction(async (client) => {
     await lockHouseholdCreation(client);
-    if (!await canCreateHousehold('local', client, link)) throw new Refused(403, noNewHouseholds());
+    if (!await canCreateHousehold('local', client, link, email)) throw new Refused(403, noNewHouseholds());
     await assertEmailFree(client, account.email);
     const linkId = await usesLink(client, link);
     const made = await createHousehold(client, {
@@ -164,12 +173,13 @@ async function createHouseholdFor(userId, body = {}) {
   await assertNoHousehold({ query }, userId);
   const method = await methodOf(userId);
   const link = body.householdLink || null;
-  if (!await canCreateHousehold(method, { query }, link)) throw new Refused(403, noNewHouseholds());
+  const email = (await query('SELECT email FROM users WHERE id = $1', [userId])).rows[0]?.email;
+  if (!await canCreateHousehold(method, { query }, link, email)) throw new Refused(403, noNewHouseholds());
   const page = needPrivacy(body);
   await transaction(async (client) => {
     await lockHouseholdCreation(client);
     await assertNoHousehold(client, userId);
-    if (!await canCreateHousehold(method, client, link)) throw new Refused(403, noNewHouseholds());
+    if (!await canCreateHousehold(method, client, link, email)) throw new Refused(403, noNewHouseholds());
     const linkId = await usesLink(client, link);
     const made = await createHousehold(client, { ...fields, userId, ownerName: name });
     await noteLinkUse(client, linkId, made.householdId);
@@ -180,6 +190,21 @@ async function createHouseholdFor(userId, body = {}) {
 async function assertNoHousehold(client, userId) {
   const { rows } = await client.query('SELECT 1 FROM memberships WHERE user_id = $1', [userId]);
   if (rows[0]) throw new Refused(409, 'You already belong to a household');
+}
+
+/**
+ * In invite mode, whether single sign-on may make a new account for this
+ * address: an operator, or someone holding a live household link (for them) or
+ * a parent's invite. The very first household needs neither.
+ */
+async function mayMakeAccount(client, email, permitHash) {
+  if (householdCreation() !== 'invite' || operatorEmails().includes(email)) return true;
+  if ((await client.query('SELECT COUNT(*) AS n FROM households')).rows[0].n < 1) return true;
+  if (!permitHash) return false;
+  const link = await liveLink(client, permitHash);
+  if (link) return forEmail(link, email);
+  return Boolean((await client.query('SELECT 1 FROM invites WHERE token_hash = $1 AND expires_at > $2',
+    [permitHash, Date.now()])).rows[0]);
 }
 
 // ─── Signing in ──────────────────────────────────────────────────────────────
@@ -473,7 +498,7 @@ async function eraseHousehold(householdId, confirm) {
   await dropHouseholdMedia(householdId, files);
 }
 
-module.exports = {
+module.exports = { mayMakeAccount,
   reauth, eraseHousehold, removeMemberAccess, removeMember, deleteAccount, deleteHousehold,
   Refused, claimAttempt, clearAttempts, canCreateHousehold, describeLink, LINK_MS, methodOf, signUp, signIn, createHouseholdFor, addPassword,
   createInvite, createProfileInvite, describeInvite, acceptInvite, joinWithInvite,

@@ -27,7 +27,7 @@ const wrap = (fn) => route(async (req, res) => { await fn(req, res); });
 
 router.get('/households', wrap(async (req, res) => res.json({ households: await operator.listHouseholds() })));
 router.get('/links', wrap(async (req, res) => res.json({ links: await operator.pendingLinks() })));
-router.post('/links', wrap(async (req, res) => res.status(201).json(await operator.createLink(req.operatorId, req.body?.note))));
+router.post('/links', wrap(async (req, res) => res.status(201).json(await operator.createLink(req.operatorId, req.body?.note, req.body?.email))));
 router.delete('/links/:id', wrap(async (req, res) => { await operator.cancelLink(req.params.id); res.json({ ok: true }); }));
 router.post('/households/:id/suspend', wrap(async (req, res) => { await operator.setSuspended(req.params.id, true); res.json({ ok: true }); }));
 router.post('/households/:id/unsuspend', wrap(async (req, res) => { await operator.setSuspended(req.params.id, false); res.json({ ok: true }); }));
