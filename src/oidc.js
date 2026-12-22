@@ -10,6 +10,7 @@
 const { APP_URL, oidcSettings, isPrivateHost } = require('./config');
 const { query, transaction } = require('./db');
 const { newToken, hashToken } = require('./tokens');
+const { mayMakeAccount } = require('./accounts');
 const { sessionUser, startSession } = require('./sessions');
 
 const REDIRECT_URI = `${APP_URL}/api/auth/oidc/callback`;
@@ -48,15 +49,15 @@ async function providerConfig() {
 }
 
 /** Begin a sign-in (or, with userId, a connect). Returns the provider's address. */
-async function start(res, userId = null) {
+async function start(res, userId = null, permit = null) {
   const client = await library();
   const config = await providerConfig();
   const state = client.randomState();
   const nonce = client.randomNonce();
   const verifier = client.randomPKCECodeVerifier();
   await query('DELETE FROM oidc_flows WHERE expires_at < $1', [Date.now()]);
-  await query('INSERT INTO oidc_flows (state_hash, verifier, nonce, user_id, expires_at) VALUES ($1, $2, $3, $4, $5)',
-    [hashToken(state), verifier, nonce, userId, Date.now() + FLOW_MS]);
+  await query('INSERT INTO oidc_flows (state_hash, verifier, nonce, user_id, permit_hash, expires_at) VALUES ($1, $2, $3, $4, $5, $6)',
+    [hashToken(state), verifier, nonce, userId, permit ? hashToken(String(permit)) : null, Date.now() + FLOW_MS]);
   // The cookie ties the flow to this browser, so a link someone else started is useless.
   res.cookie(COOKIE, state, { ...COOKIE_OPTIONS, maxAge: FLOW_MS });
   return client.buildAuthorizationUrl(config, {
@@ -80,7 +81,7 @@ async function finish(req, res) {
   try {
     const state = String(req.query.state || '');
     if (!state || cookieState(req) !== state) fail('failed');
-    const flow = (await query('DELETE FROM oidc_flows WHERE state_hash = $1 AND expires_at > $2 RETURNING verifier, nonce, user_id',
+    const flow = (await query('DELETE FROM oidc_flows WHERE state_hash = $1 AND expires_at > $2 RETURNING verifier, nonce, user_id, permit_hash',
       [hashToken(state), Date.now()])).rows[0];
     if (!flow) fail('failed');
     if (req.query.error) fail(req.query.error === 'access_denied' ? 'cancelled' : 'failed');
@@ -97,7 +98,7 @@ async function finish(req, res) {
       if (await sessionUser(req, res) !== flow.user_id) fail('failed');
       await connect(flow.user_id, issuer, claims);
     } else {
-      await startSession(req, res, await userFor(issuer, claims));
+      await startSession(req, res, await userFor(issuer, claims, flow.permit_hash));
     }
     return '/';
   } catch (err) {
@@ -119,7 +120,7 @@ async function connect(userId, issuer, claims) {
 }
 
 /** The account for this identity, made on first sight (with no household yet). */
-async function userFor(issuer, claims) {
+async function userFor(issuer, claims, permitHash) {
   const found = (await query('SELECT user_id FROM identities WHERE issuer = $1 AND subject = $2', [issuer, claims.sub])).rows[0];
   if (found) return found.user_id;
 
@@ -132,6 +133,7 @@ async function userFor(issuer, claims) {
          AND EXISTS (SELECT 1 FROM identities i WHERE i.user_id = u.id)
          AND NOT EXISTS (SELECT 1 FROM memberships m WHERE m.user_id = u.id)`, [Date.now() - SWEEP_MS]);
     if ((await client.query('SELECT 1 FROM users WHERE email = $1', [email])).rows[0]) fail('email_taken');
+    if (!await mayMakeAccount(client, email, permitHash)) fail('not_invited');
     const id = (await client.query('INSERT INTO users (email, created_at) VALUES ($1, $2) RETURNING id', [email, Date.now()])).rows[0].id;
     await client.query('INSERT INTO identities (issuer, subject, user_id, created_at) VALUES ($1, $2, $3, $4)',
       [issuer, claims.sub, id, Date.now()]);

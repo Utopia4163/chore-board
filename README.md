@@ -69,8 +69,9 @@ Whoever runs the server lists their e-mail in `OPERATOR_EMAILS` and signs in. Th
 **operator page** (`/operator`, also linked from the profile dialog) needs no
 household. It can:
 
-- **Make household links** (with `HOUSEHOLD_CREATION=invite`): each lets one
-  person create one household, works once and expires after 7 days. Links can be
+- **Invite families** (with `HOUSEHOLD_CREATION=invite`): enter an e-mail address and
+  send the link yourself. Single sign-on then makes no account for anyone without
+  an invitation or a parent's invite. Each link lets that person create one household, works once and expires after 7 days. Links can be
   cancelled; only a hash of each is stored. The first household on a new server
   needs no link. `MAX_HOUSEHOLDS` still applies.
 - **List households**: name, owner e-mail, members, storage used, when created,

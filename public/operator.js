@@ -39,11 +39,12 @@ async function load() {
   $('#op').innerHTML = `
     <section class="op-card">
       <h2>Household links</h2>
-      <p>A link lets one person create one household. It works once and expires after 7 days.</p>
-      <form id="newLink"><div class="field"><label>Note (for you)</label><input name="note" maxlength="80" placeholder="For the Pats"></div>
-        <button class="btn" type="submit">Make a link</button></form>
+      <p>Invite a family by email. The link creates one household, only for that address, and expires after 7 days. Send it yourself.</p>
+      <form id="newLink"><div class="field"><label>Their email</label><input name="email" type="email" required maxlength="254"></div>
+        <div class="field"><label>Note (for you)</label><input name="note" maxlength="80" placeholder="For the Pats"></div>
+        <button class="btn" type="submit">Make invitation</button></form>
       <div id="fresh"></div>
-      ${links.length ? links.map((l) => `<div class="row-card"><div class="grow"><div class="t">${esc(l.note || 'No note')}</div>
+      ${links.length ? links.map((l) => `<div class="row-card"><div class="grow"><div class="t">${esc([l.email, l.note].filter(Boolean).join(' · ') || 'No note')}</div>
         <div class="s">expires ${day(l.expiresAt)}</div></div><button class="btn ghost small" data-cancel="${l.id}">Cancel</button></div>`).join('')
     : '<p class="hint">No unused links.</p>'}
     </section>
@@ -61,9 +62,12 @@ async function load() {
   $('#newLink').addEventListener('submit', async (e) => {
     e.preventDefault();
     try {
-      const { url } = await call('/links', 'POST', { note: e.target.note.value });
+      const email = e.target.email.value.trim();
+      const { url } = await call('/links', 'POST', { email, note: e.target.note.value });
+      const mail = `mailto:${encodeURIComponent(email)}?subject=${encodeURIComponent('Your Chore Board invitation')}`
+        + `&body=${encodeURIComponent(`Open this link to set up your household (it works once, for 7 days):\n\n${url}`)}`;
       await load();
-      $('#fresh').innerHTML = `<div class="field"><label>Send this link (shown once)</label><input readonly value="${esc(url)}"></div>`;
+      $('#fresh').innerHTML = `<div class="field"><label>Send this link (shown once)</label><input readonly value="${esc(url)}"></div><a class="btn" href="${esc(mail)}">✉️ Write the email</a>`;
       $('#fresh input').select();
     } catch (err) { toast(err.message); }
   });

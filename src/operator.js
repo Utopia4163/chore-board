@@ -46,16 +46,18 @@ async function listHouseholds() {
 }
 
 const pendingLinks = async () => (await query(
-  `SELECT id, note, created_at, expires_at FROM household_links
+  `SELECT id, note, email, created_at, expires_at FROM household_links
     WHERE used_at IS NULL AND expires_at > $1 ORDER BY created_at DESC`, [Date.now()])).rows
-  .map((l) => ({ id: l.id, note: l.note, createdAt: l.created_at, expiresAt: l.expires_at }));
+  .map((l) => ({ id: l.id, note: l.note, email: l.email, createdAt: l.created_at, expiresAt: l.expires_at }));
 
-async function createLink(userId, note) {
+async function createLink(userId, note, email) {
+  const address = String(email || '').trim().toLowerCase();
+  if (address && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(address)) throw new Refused(400, 'That is not an e-mail address');
   const token = newToken();
   const now = Date.now();
   await query('DELETE FROM household_links WHERE expires_at < $1 AND used_at IS NULL', [now - 30 * 86400_000]);
-  await query('INSERT INTO household_links (token_hash, note, created_by, created_at, expires_at) VALUES ($1, $2, $3, $4, $5)',
-    [hashToken(token), String(note || '').trim().slice(0, 80) || null, userId, now, now + LINK_MS]);
+  await query('INSERT INTO household_links (token_hash, note, email, created_by, created_at, expires_at) VALUES ($1, $2, $3, $4, $5, $6)',
+    [hashToken(token), String(note || '').trim().slice(0, 80) || null, address || null, userId, now, now + LINK_MS]);
   return { url: `${APP_URL}/#household=${token}`, expiresAt: now + LINK_MS };
 }
 
