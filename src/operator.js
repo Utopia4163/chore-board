@@ -10,6 +10,7 @@ const { query } = require('./db');
 const { newToken, hashToken } = require('./tokens');
 const { APP_URL } = require('./config');
 const accounts = require('./accounts');
+const { mailConfigured, sendMail } = require('./mail');
 
 const { Refused, LINK_MS } = accounts;
 
@@ -58,7 +59,19 @@ async function createLink(userId, note, email) {
   await query('DELETE FROM household_links WHERE expires_at < $1 AND used_at IS NULL', [now - 30 * 86400_000]);
   await query('INSERT INTO household_links (token_hash, note, email, created_by, created_at, expires_at) VALUES ($1, $2, $3, $4, $5, $6)',
     [hashToken(token), String(note || '').trim().slice(0, 80) || null, address || null, userId, now, now + LINK_MS]);
-  return { url: `${APP_URL}/#household=${token}`, expiresAt: now + LINK_MS };
+  const url = `${APP_URL}/#household=${token}`;
+  const made = { url, expiresAt: now + LINK_MS };
+  if (!address || !mailConfigured()) return made;
+  // The link is returned either way, so it can be sent by hand if this fails.
+  return {
+    ...made,
+    emailed: await sendMail({
+      to: address,
+      subject: 'Your Chore Board invitation',
+      text: `You have been invited to set up your family's Chore Board.\n\nOpen this link and use this email address (${address}):\n${url}\n\n`
+        + 'The link works once and expires in 7 days. If you did not expect this, you can ignore it.\n',
+    }),
+  };
 }
 
 async function cancelLink(id) {

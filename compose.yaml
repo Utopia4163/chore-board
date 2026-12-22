@@ -25,6 +25,10 @@ services:
       OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:-}
       OIDC_NAME: ${OIDC_NAME:-}
       OIDC_BUTTON: ${OIDC_BUTTON:-}
+      MAIL_API_URL: ${MAIL_API_URL:-}
+      MAIL_API_TOKEN: ${MAIL_API_TOKEN:-}
+      MAIL_FROM: ${MAIL_FROM:-}
+      MAIL_REPLY_TO: ${MAIL_REPLY_TO:-}
       DATABASE_URL: postgres://choreboard:${POSTGRES_PASSWORD:-choreboard}@db:5432/choreboard
     volumes:
       - appdata:/data
