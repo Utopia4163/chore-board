@@ -69,9 +69,11 @@ app.get('/sw.js', (_req, res) => {
 });
 
 // no-cache = always revalidate, so nobody is left on a stale app.js after an upgrade.
+// private = a CDN must not store it, or rewrite the browser's lifetime for it
+// (Cloudflare turns a bare no-cache on a .js file into four hours).
 app.use(express.static(PUBLIC_DIR, {
   index: false,
-  setHeaders: (res) => res.set('Cache-Control', 'no-cache'),
+  setHeaders: (res) => res.set('Cache-Control', 'private, no-cache'),
 }));
 
 // SPA-ish fallback: any other non-API GET returns the shell.
