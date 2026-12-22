@@ -12,7 +12,7 @@ function linkToken() {
   return match ? { kind: match[1], token: match[2] } : null;
 }
 
-window.addEventListener('hashchange', () => { if (linkToken()) location.reload(); });
+window.addEventListener('hashchange', () => { if (linkToken() || location.hash === '#sso') location.reload(); });
 
 const SIGN_IN_ERRORS = {
   cancelled: 'Sign-in was cancelled.',
@@ -118,6 +118,7 @@ function showForm({ title, intro = '', fields, button, path, extra = {}, footer 
 
 /** Off to the single sign-on provider; `connect` adds it to the signed-in account. */
 async function goToProvider(connect = false) {
+  localStorage.setItem(USED_PROVIDER, '1'); // so this device keeps offering it
   try {
     const { url } = await api('/api/auth/oidc/start', { method: 'POST', body: { connect } });
     location.assign(url);
@@ -129,6 +130,16 @@ async function goToProvider(connect = false) {
 const providerButton = (state, label = 'Continue with') =>
   state.oidc ? `<button type="button" class="btn" data-provider>${label} ${esc(state.oidc.name)}</button>` : '';
 
+const USED_PROVIDER = 'cb-used-provider';
+
+/*
+ * With OIDC_BUTTON=invite the plain sign-in screen leaves the provider out,
+ * except on a device that has used it before, or at "/#sso" (for a new device).
+ * Invite and household links always offer it. This only tidies the screen.
+ */
+const offersProvider = (state) => !state.local || !state.oidc?.inviteOnly
+  || location.hash === '#sso' || localStorage.getItem(USED_PROVIDER) === '1';
+
 let signInShown = false;
 
 async function showSignIn() {
@@ -138,11 +149,12 @@ async function showSignIn() {
 }
 
 function signInScreen(state) {
+  const offered = offersProvider(state) ? state : { ...state, oidc: null };
   const canCreate = state.local && state.canCreateHousehold;
   if (state.local) {
     showForm({
       title: 'Sign in',
-      intro: providerButton(state) + (state.oidc ? '<p class="or">or with an email and password</p>' : ''),
+      intro: providerButton(offered) + (offered.oidc ? '<p class="or">or with an email and password</p>' : ''),
       fields: emailField() + field('Password', 'password', 'password', 'autocomplete="current-password"'),
       button: 'Sign in',
       path: '/api/auth/login',

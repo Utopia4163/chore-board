@@ -91,4 +91,7 @@ function mediaProblem() {
   return null;
 }
 
-module.exports = { operatorEmails, mediaSettings, mediaProblem, PORT, APP_URL, PRIVATE_ADDRESS, isPrivateHost, householdCreation, localSignIn, oidcSettings, signInProblem };
+/** OIDC_BUTTON=invite keeps the provider button off the plain sign-in screen. */
+const providerButtonOnInviteOnly = () => process.env.OIDC_BUTTON === 'invite';
+
+module.exports = { providerButtonOnInviteOnly, operatorEmails, mediaSettings, mediaProblem, PORT, APP_URL, PRIVATE_ADDRESS, isPrivateHost, householdCreation, localSignIn, oidcSettings, signInProblem };

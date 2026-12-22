@@ -222,3 +222,13 @@ test('settings that would leave nobody able to sign in are caught', () => {
   assert.strictEqual(require('../src/config').oidcSettings().name, 'Google');
   Object.assign(process.env, saved);
 });
+
+test('the screen is told when the provider button is for invites only', async () => {
+  process.env.OIDC_BUTTON = 'invite';
+  try {
+    const state = ok(await browser().get('/api/auth/state'));
+    assert.strictEqual(state.oidc.inviteOnly, true);
+  } finally {
+    delete process.env.OIDC_BUTTON;
+  }
+});
