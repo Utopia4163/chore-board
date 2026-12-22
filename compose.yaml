@@ -24,6 +24,7 @@ services:
       OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:-}
       OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:-}
       OIDC_NAME: ${OIDC_NAME:-}
+      OIDC_BUTTON: ${OIDC_BUTTON:-}
       DATABASE_URL: postgres://choreboard:${POSTGRES_PASSWORD:-choreboard}@db:5432/choreboard
     volumes:
       - appdata:/data

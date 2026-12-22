@@ -21,6 +21,7 @@ services:
       OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:-}
       OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:-}
       OIDC_NAME: ${OIDC_NAME:-}
+      OIDC_BUTTON: ${OIDC_BUTTON:-}
     volumes:
       - appdata:/data
     depends_on:

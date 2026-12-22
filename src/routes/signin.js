@@ -7,7 +7,7 @@
 const express = require('express');
 const accounts = require('../accounts');
 const oidc = require('../oidc');
-const { localSignIn, oidcSettings, householdCreation } = require('../config');
+const { localSignIn, oidcSettings, householdCreation, providerButtonOnInviteOnly } = require('../config');
 const { query } = require('../db');
 const route = require('../route');
 const { startSession, sessionInfo, sessionUser, endSession } = require('../sessions');
@@ -40,7 +40,7 @@ router.get('/state', route(async (req, res) => {
     signedIn: Boolean(userId),
     hasHousehold: Boolean(userId && await findMembershipByUser(userId)),
     local: localSignIn(),
-    oidc: provider ? { name: provider.name } : null,
+    oidc: provider ? { name: provider.name, ...(providerButtonOnInviteOnly() && { inviteOnly: true }) } : null,
     canCreateHousehold: false,
     creation: householdCreation(),
     privacy: privacyVersion(),

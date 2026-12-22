@@ -211,6 +211,7 @@ npm test
 | `PRIVACY_FILE` | none | Path to a Markdown privacy and terms page; see below |
 | `LOCAL_SIGN_IN` | `true` | `false`: only single sign-on (needs the `OIDC_*` settings) |
 | `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` | none | One OpenID Connect provider; all three or none |
+| `OIDC_BUTTON` | none | `invite`: show the provider button only on invite and household links, on devices that used it before, and at `/#sso`. Hides it; does not restrict who can sign in |
 | `OIDC_NAME` | Google or "single sign-on" | Label on the sign-in button |
 
 The household owner sets the currency symbol and time zone in the app, under
