@@ -70,7 +70,7 @@ Whoever runs the server lists their e-mail in `OPERATOR_EMAILS` and signs in. Th
 household. It can:
 
 - **Invite families** (with `HOUSEHOLD_CREATION=invite`): enter an e-mail address and
-  send the link yourself. Single sign-on then makes no account for anyone without
+  send the link yourself, or let the server email it (`MAIL_API_URL`). Single sign-on then makes no account for anyone without
   an invitation or a parent's invite. Each link lets that person create one household, works once and expires after 7 days. Links can be
   cancelled; only a hash of each is stored. The first household on a new server
   needs no link. `MAX_HOUSEHOLDS` still applies.
@@ -213,6 +213,8 @@ npm test
 | `LOCAL_SIGN_IN` | `true` | `false`: only single sign-on (needs the `OIDC_*` settings) |
 | `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` | none | One OpenID Connect provider; all three or none |
 | `OIDC_BUTTON` | none | `invite`: show the provider button only on invite and household links, on devices that used it before, and at `/#sso`. Hides it; does not restrict who can sign in |
+| `MAIL_API_URL`, `MAIL_FROM` | none | Set both to email household invitations. The URL receives `POST` JSON `{from, to, subject, text, reply_to}` and any 2xx means accepted |
+| `MAIL_API_TOKEN`, `MAIL_REPLY_TO` | none | Bearer token for that URL; address replies go to |
 | `OIDC_NAME` | Google or "single sign-on" | Label on the sign-in button |
 
 The household owner sets the currency symbol and time zone in the app, under

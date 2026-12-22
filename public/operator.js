@@ -63,11 +63,13 @@ async function load() {
     e.preventDefault();
     try {
       const email = e.target.email.value.trim();
-      const { url } = await call('/links', 'POST', { email, note: e.target.note.value });
+      const { url, emailed } = await call('/links', 'POST', { email, note: e.target.note.value });
       const mail = `mailto:${encodeURIComponent(email)}?subject=${encodeURIComponent('Your Chore Board invitation')}`
         + `&body=${encodeURIComponent(`Open this link to set up your household (it works once, for 7 days):\n\n${url}`)}`;
       await load();
-      $('#fresh').innerHTML = `<div class="field"><label>Send this link (shown once)</label><input readonly value="${esc(url)}"></div><a class="btn" href="${esc(mail)}">✉️ Write the email</a>`;
+      const status = emailed === true ? `<p>Invitation emailed to ${esc(email)}.</p>`
+        : emailed === false ? '<p class="error">The email could not be sent. Send the link yourself.</p>' : '';
+      $('#fresh').innerHTML = `${status}<div class="field"><label>Send this link (shown once)</label><input readonly value="${esc(url)}"></div><a class="btn" href="${esc(mail)}">✉️ Write the email</a>`;
       $('#fresh input').select();
     } catch (err) { toast(err.message); }
   });
