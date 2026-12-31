@@ -1,0 +1,12 @@
+{
+  "name": "chore-board-neon",
+  "private": true,
+  "scripts": {
+    "build": "./build.sh",
+    "smoke": "node smoke.mjs"
+  },
+  "devDependencies": {
+    "@neon/config": "^1.20.2",
+    "esbuild": "^0.28.2"
+  }
+}
